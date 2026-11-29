@@ -1,0 +1,25 @@
+name: Offline recovery control logic
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/offline_*.ps1'
+      - 'scripts/test_offline_recovery*.ps1'
+      - '.github/workflows/offline-recovery-control.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  control-logic:
+    name: Offline QA guards and state transitions
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check offline orchestration and PowerShell syntax
+        shell: pwsh
+        run: ./scripts/test_offline_recovery_logic.ps1
