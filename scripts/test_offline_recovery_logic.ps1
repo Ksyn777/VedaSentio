@@ -18,16 +18,18 @@ function Invoke-RestMethod {
     param($Uri,$Headers,$TimeoutSec,$MaximumRedirection)
     if ($script:case -eq 'api-unavailable') {throw 'SECRET_SENTINEL must never be logged'}
     if ($Headers.Authorization -eq 'Bearer invalid') {throw 'SECRET_SENTINEL invalid token'}
-    $online=$script:sent -gt 0 -and ($script:clock-$script:sentClock) -lt 120
+    $online=$script:sent -gt 1 -or ($script:sent -gt 0 -and ($script:clock-$script:sentClock) -lt 120)
     if ($script:case -eq 'no-mqtt-response') {$online=$false}
     if ($Uri -like '*/devices') {
         if ($script:case -eq 'unknown-device') {return ,@()}
         $seenValue=if ($script:sent -gt 0 -and $script:case -ne 'no-mqtt-response') {$script:seen.ToString('o')} else {$null}
+        if ($script:sent -gt 1) {$seenValue=$script:seen.AddSeconds(200).ToString('o')}
         return ,@([pscustomobject]@{id='door_001';home_id='home_001';device_type='door_contact';is_active=($script:case -ne 'inactive-device');is_online=$online;last_seen_at=$seenValue})
     }
     if ($Uri -like '*/events*') {return ,@()}
     if ($script:sent -eq 0 -or $script:clock-$script:sentClock -lt 130 -or $script:case -eq 'no-alarm') {return ,@()}
     $alarm=[pscustomobject]@{id=7;home_id='home_001';device_id='door_001';alarm_type='device_offline';status='active';severity='warning';started_at=$script:seen.AddSeconds(130).ToString('o');resolved_at=$null;resolution_source=$null}
+    if ($script:sent -gt 1) {$alarm.status='resolved';$alarm.resolution_source='sensor';$alarm.resolved_at=$script:seen.AddSeconds(200).ToString('o');if ($Uri -like '*active=true*') {return ,@()}}
     if ($script:case -eq 'duplicate') {return ,@($alarm,$alarm)}
     return ,@($alarm)
 }
@@ -42,7 +44,8 @@ foreach ($scenario in @('valid','missing-jwt','invalid-jwt','api-unavailable','i
     try {$result=Start-OfflineObservation $context 160 6>$null} catch {$failed=$true;$message=$_.Exception.Message}
     if ($message -match 'SECRET_SENTINEL') {throw 'Secret leaked.'}
     if ($scenario -eq 'valid') {
-        if ($failed -or $result.AlarmId -ne 7 -or $script:clock -lt 152 -or $script:sent -ne 1) {throw 'Valid offline flow failed.'}
+        if (-not $failed) {Complete-OfflineRecovery $context $result 6>$null}
+        if ($failed -or $result.AlarmId -ne 7 -or $script:clock -lt 152 -or $script:sent -ne 2) {throw 'Valid offline flow failed.'}
     } elseif (-not $failed) {throw "False success: $scenario"}
     if ($scenario -in @('missing-jwt','invalid-jwt','api-unavailable','inactive-device','unknown-device','foreign-qa') -and $script:sent -ne 0) {throw 'Publication before validation.'}
     $checks++;Write-Host "[UNIT] PASS $scenario"

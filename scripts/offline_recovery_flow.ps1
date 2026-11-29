@@ -61,3 +61,32 @@ function Start-OfflineObservation {
     Write-Host "[OFFLINE] PASS natural offline + warning alarm ID=$($alarm.id); single alarm through 22 additional seconds."
     return [pscustomobject]@{AlarmId=[long]$alarm.id;LastSeen=$seen;EventIds=$events}
 }
+
+function Complete-OfflineRecovery {
+    param($Context,$Observation)
+    $sentAt=[DateTimeOffset]::UtcNow
+    Send-OfflineHeartbeat $Context
+    $deadline=(Get-OfflineClock)+15
+    $recovered=$false
+    do {
+        $snapshot=Get-OfflineSnapshot $Context
+        if ($snapshot.Open.Count -gt 1 -or $snapshot.History.Count -gt 1) {throw 'Duplicate offline alarm during recovery.'}
+        if ($snapshot.History.Count -eq 1) {
+            $alarm=$snapshot.History[0]
+            if ([long]$alarm.id -ne $Observation.AlarmId -or $alarm.severity -cne 'warning') {throw 'Recovery alarm identity mismatch.'}
+            if ($snapshot.Device.is_online -and $snapshot.Device.last_seen_at) {
+                $seen=ConvertTo-OfflineTimestamp $snapshot.Device.last_seen_at
+                if ($seen -gt $Observation.LastSeen -and $seen -ge $sentAt.AddSeconds(-2) -and $snapshot.Open.Count -eq 0 -and
+                    $alarm.status -ceq 'resolved' -and $alarm.resolution_source -ceq 'sensor' -and $alarm.resolved_at) {
+                    $resolved=ConvertTo-OfflineTimestamp $alarm.resolved_at
+                    if ($resolved -lt $Observation.LastSeen.AddSeconds(120)) {throw 'Invalid resolution time.'}
+                    $recovered=$true;break
+                }
+            }
+        }
+        Wait-OfflinePoll
+    } while ((Get-OfflineClock) -lt $deadline)
+    if (-not $recovered) {throw 'Timeout waiting for online and resolution of the same offline alarm.'}
+    if ((Get-OfflineEventIds $Context) -cne $Observation.EventIds) {throw 'Heartbeat unexpectedly changed event history.'}
+    Write-Host "[OFFLINE] PASS heartbeat -> online; alarm ID=$($Observation.AlarmId) resolved/sensor preserved in history; last_seen_at=$($seen.ToString('o'))"
+}
