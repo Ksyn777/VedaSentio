@@ -29,6 +29,26 @@ try {
     if ($env:VEDASENTIO_DB_HOST -cne '127.0.0.1' -or $env:VEDASENTIO_DB_PORT -ne [string]$state.DbPort -or
         $env:VEDASENTIO_DB_NAME -cne "vsqa_$createdId" -or $env:VEDASENTIO_DB_USER -cne "qa_$createdId") {throw 'QA database environment mismatch.'}
     $context.Token=New-OfflineQaSession $createdId $context.BaseUrl $binaryDirectory
+    $before=Get-OfflineSnapshot $context
+    foreach ($negative in @('missing-jwt','invalid-jwt','foreign-container','invalid-qa-id')) {
+        $candidate=$context.PSObject.Copy()
+        switch ($negative) {
+            'missing-jwt' {$candidate.Token=''}
+            'invalid-jwt' {$candidate.Token='invalid-qa-token'}
+            'foreign-container' {$candidate.Container='vedasentio-mqtt'}
+            'invalid-qa-id' {$candidate.QaId='../foreign'}
+        }
+        $rejected=$false
+        try {$null=Start-OfflineObservation $candidate $OfflineTimeoutSeconds}
+        catch {
+            $expected=switch ($negative) {'missing-jwt' {'JWT missing'} 'invalid-jwt' {'401'} 'foreign-container' {'mismatch'} default {'Invalid QA environment ID'}}
+            $rejected=$_.Exception.Message -match $expected
+        }
+        if (-not $rejected) {throw "Negative QA preflight failed: $negative"}
+        Write-Host "[OFFLINE] PASS rejected $negative before heartbeat."
+    }
+    $after=Get-OfflineSnapshot $context
+    if ($before.Device.last_seen_at -cne $after.Device.last_seen_at -or $after.Open.Count -or $after.History.Count) {throw 'Negative checks changed device/alarm state.'}
     if ($Scenario -ne 'BrokerReconnect') {
         $observation=Start-OfflineObservation $context $OfflineTimeoutSeconds
         Complete-OfflineRecovery $context $observation

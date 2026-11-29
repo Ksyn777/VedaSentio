@@ -75,6 +75,7 @@ function Get-OfflineSnapshot {
     $device=@($devices | Where-Object { $_.home_id -ceq 'home_001' -and $_.id -ceq 'door_001' })
     if ($device.Count -ne 1 -or $device[0].device_type -cne 'door_contact' -or $device[0].is_active -isnot [bool] -or
         -not $device[0].is_active -or $device[0].is_online -isnot [bool]) { throw 'Active QA door_001 not found or invalid device response.' }
+    if ($device[0].is_online) {$null=ConvertTo-OfflineTimestamp $device[0].last_seen_at}
     $history=@(Read-OfflineQaApi $Context 'alarms?active=false&limit=500')
     $open=@(Read-OfflineQaApi $Context 'alarms?active=true&limit=500')
     foreach ($row in @($history)+@($open)) {

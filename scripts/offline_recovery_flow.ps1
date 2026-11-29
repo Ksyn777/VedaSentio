@@ -20,6 +20,7 @@ function Start-OfflineObservation {
     if ($initial.Open.Count -or $initial.History.Count) {throw 'Use fresh QA without prior offline alarms for door_001.'}
     $events=Get-OfflineEventIds $Context
     $priorSeen=if ($initial.Device.last_seen_at) {ConvertTo-OfflineTimestamp $initial.Device.last_seen_at} else {[DateTimeOffset]::MinValue}
+    $seen=$null
     $sentAt=[DateTimeOffset]::UtcNow
     Send-OfflineHeartbeat $Context
     $deadline=(Get-OfflineClock)+15
@@ -64,6 +65,7 @@ function Start-OfflineObservation {
 
 function Complete-OfflineRecovery {
     param($Context,$Observation)
+    $seen=$null
     $sentAt=[DateTimeOffset]::UtcNow
     Send-OfflineHeartbeat $Context
     $deadline=(Get-OfflineClock)+15

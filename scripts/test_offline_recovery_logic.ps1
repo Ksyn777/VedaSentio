@@ -24,6 +24,7 @@ function Invoke-RestMethod {
         $seenValue=if ($script:sent -gt 0 -and $script:case -ne 'no-mqtt-response') {$script:seen.ToString('o')} else {$null}
         if ($script:sent -gt 1 -and $script:case -ne 'stale-recovery') {$seenValue=$script:seen.AddSeconds(200).ToString('o')}
         if ($script:case -eq 'invalid-timestamp') {$seenValue='SECRET_SENTINEL invalid date'}
+        if ($script:case -eq 'online-without-timestamp') {$online=$true;$seenValue=$null}
         if ($script:case -eq 'invalid-online') {$online='false'}
         return ,@([pscustomobject]@{id='door_001';home_id='home_001';device_type='door_contact';is_active=($script:case -ne 'inactive-device');is_online=$online;last_seen_at=$seenValue})
     }
@@ -51,7 +52,7 @@ function Invoke-RestMethod {
     if ($script:case -eq 'duplicate') {return ,@($alarm,$alarm)}
     return ,@($alarm)
 }
-$scenarios=@('valid','missing-jwt','invalid-jwt','api-unavailable','inactive-device','unknown-device','no-mqtt-response','no-alarm','duplicate','foreign-qa','invalid-qa-id','invalid-online','invalid-timestamp','wrong-home','wrong-device','wrong-type','wrong-id','wrong-recovery-id','wrong-severity','early-alarm','invalid-status','resolve-failed','wrong-resolution','stale-recovery','heartbeat-stored')
+$scenarios=@('valid','missing-jwt','invalid-jwt','api-unavailable','inactive-device','unknown-device','no-mqtt-response','no-alarm','duplicate','foreign-qa','invalid-qa-id','invalid-online','invalid-timestamp','online-without-timestamp','wrong-home','wrong-device','wrong-type','wrong-id','wrong-recovery-id','wrong-severity','early-alarm','invalid-status','resolve-failed','wrong-resolution','stale-recovery','heartbeat-stored')
 $checks=0
 foreach ($scenario in $scenarios) {
     $script:case=$scenario;$script:clock=0;$script:sent=0;$script:sentClock=0;$script:seen=$null
@@ -71,7 +72,7 @@ foreach ($scenario in $scenarios) {
     if ($scenario -eq 'valid') {
         if ($failed -or $result.AlarmId -ne 7 -or $script:clock -lt 152 -or $script:sent -ne 2) {throw "Valid flow failed: $message"}
     } elseif (-not $failed) {throw "False success: $scenario"}
-    if ($scenario -in @('missing-jwt','invalid-jwt','api-unavailable','inactive-device','unknown-device','foreign-qa','invalid-qa-id','invalid-online','invalid-timestamp') -and $script:sent -ne 0) {throw 'Publication before validation.'}
+    if ($scenario -in @('missing-jwt','invalid-jwt','api-unavailable','inactive-device','unknown-device','foreign-qa','invalid-qa-id','invalid-online','invalid-timestamp','online-without-timestamp') -and $script:sent -ne 0) {throw 'Publication before validation.'}
     $checks++;Write-Host "[UNIT] PASS $scenario"
 }
 # Exercise the actual resource guard, not the simulated context boundary above.
