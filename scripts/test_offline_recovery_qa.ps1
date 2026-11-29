@@ -2,10 +2,12 @@
 param(
     [switch]$ConfirmIsolatedEnvironment,
     [string]$BackendPath="$PSScriptRoot/../backend/build/Debug/vedasentio_backend.exe",
-    [ValidateRange(140,240)][int]$OfflineTimeoutSeconds=160
+    [ValidateRange(140,240)][int]$OfflineTimeoutSeconds=160,
+    [ValidateSet('OfflineRecovery','BrokerReconnect','Both')][string]$Scenario='OfflineRecovery'
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/offline_recovery_flow.ps1"
+. "$PSScriptRoot/offline_qa_broker.ps1"
 if (-not $ConfirmIsolatedEnvironment) {throw 'Pass -ConfirmIsolatedEnvironment to create disposable QA.'}
 Assert-QaLocalDocker
 if (-not (Test-Path -LiteralPath $BackendPath -PathType Leaf)) {throw 'Compiled backend missing. Build as documented or pass -BackendPath.'}
@@ -27,8 +29,11 @@ try {
     if ($env:VEDASENTIO_DB_HOST -cne '127.0.0.1' -or $env:VEDASENTIO_DB_PORT -ne [string]$state.DbPort -or
         $env:VEDASENTIO_DB_NAME -cne "vsqa_$createdId" -or $env:VEDASENTIO_DB_USER -cne "qa_$createdId") {throw 'QA database environment mismatch.'}
     $context.Token=New-OfflineQaSession $createdId $context.BaseUrl $binaryDirectory
-    $observation=Start-OfflineObservation $context $OfflineTimeoutSeconds
-    Complete-OfflineRecovery $context $observation
+    if ($Scenario -ne 'BrokerReconnect') {
+        $observation=Start-OfflineObservation $context $OfflineTimeoutSeconds
+        Complete-OfflineRecovery $context $observation
+    }
+    if ($Scenario -ne 'OfflineRecovery') {Invoke-OfflineBrokerReconnect $context}
 } catch {
     throw "[OFFLINE] FAIL - $($_.Exception.Message)"
 } finally {
@@ -39,5 +44,5 @@ try {
         Write-Host '[OFFLINE] PASS existing container configuration/state unchanged.'
     }
 }
-Write-Host '[OFFLINE] PASS complete natural offline/recovery through real MQTT, backend, PostgreSQL and JWT API.'
+Write-Host "[OFFLINE] PASS selected scenario $Scenario through real MQTT, backend, PostgreSQL and JWT API."
 exit 0
