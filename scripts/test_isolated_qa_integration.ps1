@@ -69,12 +69,12 @@ try {
         return $result
     }
     $homeKey=[Guid]::NewGuid().ToString()
-    $home=Invoke-RegistryQa -Method POST -Path '/api/homes' -Body @{name='Registry QA home'} -Expected 201 -Key $homeKey
+    $registryHome=Invoke-RegistryQa -Method POST -Path '/api/homes' -Body @{name='Registry QA home'} -Expected 201 -Key $homeKey
     $same=Invoke-RegistryQa -Method POST -Path '/api/homes' -Body @{name='Registry QA home'} -Expected 201 -Key $homeKey
-    if ($home.id -ne $same.id -or $home.role -ne 'owner') { throw 'Registry QA home replay/role failed.' }
-    $homePath="/api/homes/$($home.id)"
-    $home=Invoke-RegistryQa -Method PATCH -Path $homePath -Body @{name='Registry QA edited'} -Expected 200 -Revision 1
-    if ($home.revision -ne 2) { throw 'Registry QA home revision failed.' }
+    if ($registryHome.id -ne $same.id -or $registryHome.role -ne 'owner') { throw 'Registry QA home replay/role failed.' }
+    $homePath="/api/homes/$($registryHome.id)"
+    $registryHome=Invoke-RegistryQa -Method PATCH -Path $homePath -Body @{name='Registry QA edited'} -Expected 200 -Revision 1
+    if ($registryHome.revision -ne 2) { throw 'Registry QA home revision failed.' }
     $deviceBody=@{name='Test door';room='Kitchen';device_type='door_contact'}
     $deviceKey=[Guid]::NewGuid().ToString()
     $device=Invoke-RegistryQa -Method POST -Path "$homePath/devices" -Body $deviceBody -Expected 201 -Key $deviceKey
