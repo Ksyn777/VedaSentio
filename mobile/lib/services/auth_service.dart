@@ -246,14 +246,19 @@ class AuthService {
     }
   }
 
-  /// Fetch only unresolved alarms; history limits must not drive the dashboard.
-  Future<({List<Alarm> alarms, Map<String, String> deviceNames})>
-      loadDashboardHome(String homeId) async {
+  /// Read bounded pages. Older servers still work for fewer than 500 alarms;
+  /// a saturated or interrupted response must never imply complete coverage.
+  Future<({
+    List<Alarm> alarms,
+    Map<String, String> deviceNames,
+    bool complete,
+  })> loadDashboardHome(String homeId) async {
     final token = await _requireToken();
     final homePath = '/api/homes/${Uri.encodeComponent(homeId)}';
-    try {
-      final raw = await _api.getList('$homePath/alarms?active=true', token);
-      final alarms = <Alarm>[];
+    const pageSize = 500;
+    const maxPages = 20;
+    List<Alarm> parse(List<dynamic> raw) {
+      final result = <Alarm>[];
       for (final item in raw) {
         if (item is! Map<String, dynamic>) {
           throw const ApiException('Nieprawidłowe dane alarmów.');
@@ -263,8 +268,51 @@ class AuthService {
             (!alarm.isActive && !alarm.isResolved)) {
           throw const ApiException('Nieprawidłowe dane alarmów.');
         }
-        if (alarm.isActive) alarms.add(alarm);
+        result.add(alarm);
       }
+      return result;
+    }
+
+    try {
+      final path = '$homePath/alarms?active=true&limit=$pageSize';
+      final first = parse(await _api.getList(path, token));
+      final known = <int, Alarm>{for (final a in first) a.id: a};
+      var complete = first.length < pageSize;
+      if (!complete) {
+        final paged = <int, Alarm>{};
+        var cursor = 0;
+        try {
+          for (var page = 0; page < maxPages; page++) {
+            final batch = parse(
+              await _api.getList('$path&after_id=$cursor', token),
+            );
+            if (batch.length > pageSize) {
+              throw const ApiException('Nieprawidłowa strona alarmów.');
+            }
+            for (final alarm in batch) {
+              if (alarm.id <= cursor) {
+                throw const ApiException('Kursor alarmów nie przesuwa się.');
+              }
+              cursor = alarm.id;
+              paged[alarm.id] = alarm;
+            }
+            if (batch.length < pageSize) {
+              complete = true;
+              break;
+            }
+          }
+        } on ApiException catch (error) {
+          if (error.isUnauthorized || error.isForbidden ||
+              error.statusCode == 404) {
+            rethrow;
+          }
+        } catch (_) {
+          // Keep the known hazards and report incomplete coverage.
+        }
+        if (complete) known.clear();
+        known.addAll(paged);
+      }
+      final alarms = known.values.where((alarm) => alarm.isActive).toList();
       final names = <String, String>{};
       if (alarms.isNotEmpty) {
         try {
@@ -276,11 +324,14 @@ class AuthService {
             }
           }
         } on ApiException catch (error) {
-          if (error.isUnauthorized || error.isForbidden) rethrow;
+          if (error.isUnauthorized || error.isForbidden ||
+              error.statusCode == 404) {
+            rethrow;
+          }
           // The device ID is still useful when its friendly name is unavailable.
         }
       }
-      return (alarms: alarms, deviceNames: names);
+      return (alarms: alarms, deviceNames: names, complete: complete);
     } on ApiException catch (error) {
       if (error.isUnauthorized && await _tokens.read() == token) {
         await _tokens.clear();
