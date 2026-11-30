@@ -88,6 +88,7 @@ add_executable(
     vedasentio_backend
     src/main.cpp
     src/database/Database.cpp
+    src/database/IoTRegistry.cpp
     src/mqtt/MqttClient.cpp
     src/api/ApiServer.cpp
     src/alarms/AlarmRepository.cpp
