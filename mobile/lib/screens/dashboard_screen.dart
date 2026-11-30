@@ -137,9 +137,20 @@ class _DashboardScreenState extends State<DashboardScreen>
           }
           if (alarm.isActive) unique[alarm.id] = alarm;
         }
+        if (!data.complete) {
+          failed.add(home.id);
+          // Keep previously seen hazards when the server could not return
+          // every page. Only a complete response may clear them.
+          for (final alarm in _snapshots[home.id]?.alarms ?? const <Alarm>[]) {
+            unique.putIfAbsent(alarm.id, () => alarm);
+          }
+        }
         next[home.id] = (
           alarms: unique.values.toList(),
-          deviceNames: data.deviceNames,
+          deviceNames: {
+            if (!data.complete) ...?_snapshots[home.id]?.deviceNames,
+            ...data.deviceNames,
+          },
         );
       } on ApiException catch (error) {
         if (error.isUnauthorized) unauthorized = true;
