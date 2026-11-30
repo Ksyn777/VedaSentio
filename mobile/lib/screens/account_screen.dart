@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
 
 import '../models/session_data.dart';
 
@@ -21,15 +22,15 @@ class AccountScreen extends StatelessWidget {
           Text(
             'Konto',
             style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: const Color(0xFF3A2A24),
-                  fontWeight: FontWeight.w800,
+                  color: VedaColors.text,
+                  fontWeight: FontWeight.w600,
                 ),
           ),
           const SizedBox(height: 6),
           const Text(
             'Dane opiekuna i informacje o dostępie do VedaSentio.',
             style: TextStyle(
-              color: Color(0xFF776A63),
+              color: VedaColors.secondary,
               height: 1.35,
             ),
           ),
@@ -38,9 +39,9 @@ class AccountScreen extends StatelessWidget {
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: const Color(0xFFF0E7DF),
+                color: VedaColors.border,
               ),
             ),
             child: Column(
@@ -49,12 +50,12 @@ class AccountScreen extends StatelessWidget {
                   width: 72,
                   height: 72,
                   decoration: const BoxDecoration(
-                    color: Color(0xFFFFE9DE),
+                    color: VedaColors.primarySoft,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
                     Icons.person_outline_rounded,
-                    color: Color(0xFFB85C3B),
+                    color: VedaColors.primary,
                     size: 36,
                   ),
                 ),
@@ -63,9 +64,9 @@ class AccountScreen extends StatelessWidget {
                   session.user.displayName,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    color: Color(0xFF3A2A24),
+                    color: VedaColors.text,
                     fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -89,9 +90,9 @@ class AccountScreen extends StatelessWidget {
           const Text(
             'Bezpieczeństwo i dostęp',
             style: TextStyle(
-              color: Color(0xFF3A2A24),
+              color: VedaColors.text,
               fontSize: 18,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 12),
@@ -108,6 +109,21 @@ class AccountScreen extends StatelessWidget {
             subtitle: session.homes.length == 1
                 ? 'Masz dostęp do 1 gospodarstwa.'
                 : 'Masz dostęp do ${session.homes.length} gospodarstw.',
+          ),
+          ...session.homes.map((home) => Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: _AccountCard(
+                  icon: Icons.home_outlined,
+                  title: home.name,
+                  subtitle: 'Rola: ${home.role}',
+                ),
+              )),
+          const SizedBox(height: 10),
+          const _AccountCard(
+            icon: Icons.info_outline,
+            title: 'VedaSentio',
+            subtitle:
+                'System wspomagający opiekę. Nie zastępuje profesjonalnego systemu alarmowego.',
           ),
           const SizedBox(height: 10),
           const _AccountCard(
@@ -127,13 +143,13 @@ class AccountScreen extends StatelessWidget {
               label: const Text(
                 'Wyloguj się',
                 style: TextStyle(
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB85C3B),
+                foregroundColor: VedaColors.primary,
                 side: const BorderSide(
-                  color: Color(0xFFE2B6A3),
+                  color: VedaColors.border,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
@@ -166,14 +182,14 @@ class _AccountInfoRow extends StatelessWidget {
         vertical: 12,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFFFBF6F0),
+        color: VedaColors.surface,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
           Icon(
             icon,
-            color: const Color(0xFFB85C3B),
+            color: VedaColors.primary,
             size: 21,
           ),
           const SizedBox(width: 12),
@@ -184,16 +200,16 @@ class _AccountInfoRow extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: Color(0xFF9A8D85),
+                    color: VedaColors.secondary,
                     fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   value,
                   style: const TextStyle(
-                    color: Color(0xFF5C4F48),
+                    color: VedaColors.text,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -226,7 +242,7 @@ class _AccountCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -236,12 +252,12 @@ class _AccountCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: const BoxDecoration(
-              color: Color(0xFFFFE9DE),
+              color: VedaColors.primarySoft,
               shape: BoxShape.circle,
             ),
             child: Icon(
               icon,
-              color: const Color(0xFFB85C3B),
+              color: VedaColors.primary,
               size: 22,
             ),
           ),
@@ -253,15 +269,15 @@ class _AccountCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    color: Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    color: Color(0xFF776A63),
+                    color: VedaColors.secondary,
                     height: 1.35,
                   ),
                 ),

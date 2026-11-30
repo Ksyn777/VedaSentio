@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
+import '../widgets/veda_alarm_card.dart';
 
 import '../models/alarm.dart';
 import '../models/session_data.dart';
 import '../services/api_exception.dart';
 import '../services/auth_service.dart';
-import '../utils/date_time_formatter.dart';
 import 'alarm_details_screen.dart';
 
 class AlarmHistoryScreen extends StatefulWidget {
@@ -219,11 +220,11 @@ class _AlarmHistoryScreenState extends State<AlarmHistoryScreen> {
             selected: _selectedHomeIndex == index,
             onSelected: (_) => _selectHome(index),
             label: Text(home.name),
-            selectedColor: const Color(0xFFFFE1D2),
-            checkmarkColor: const Color(0xFFB85C3B),
+            selectedColor: VedaColors.primarySoft,
+            checkmarkColor: VedaColors.primary,
             backgroundColor: Colors.white,
             side: const BorderSide(
-              color: Color(0xFFE9DDD1),
+              color: VedaColors.border,
             ),
           );
         },
@@ -245,16 +246,14 @@ class _AlarmHistoryScreenState extends State<AlarmHistoryScreen> {
         });
       },
       label: Text(label),
-      selectedColor: const Color(0xFFFFE1D2),
+      selectedColor: VedaColors.primarySoft,
       backgroundColor: Colors.white,
       side: const BorderSide(
-        color: Color(0xFFE9DDD1),
+        color: VedaColors.border,
       ),
       labelStyle: TextStyle(
-        color: selected
-            ? const Color(0xFF9C482D)
-            : const Color(0xFF776A63),
-        fontWeight: FontWeight.w700,
+        color: selected ? VedaColors.primary : VedaColors.secondary,
+        fontWeight: FontWeight.w600,
       ),
       showCheckmark: false,
     );
@@ -274,29 +273,28 @@ class _AlarmHistoryScreenState extends State<AlarmHistoryScreen> {
             Text(
               'Historia alarmów',
               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: const Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
             ),
             const SizedBox(height: 6),
             const Text(
               'Wszystkie zarejestrowane alarmy i ostrzeżenia w jednym miejscu.',
               style: TextStyle(
-                color: Color(0xFF776A63),
+                color: VedaColors.secondary,
                 height: 1.35,
               ),
             ),
             const SizedBox(height: 22),
             _buildHomeSelector(),
-            if (widget.session.homes.length > 1)
-              const SizedBox(height: 22),
+            if (widget.session.homes.length > 1) const SizedBox(height: 22),
             if (widget.session.homes.isNotEmpty) ...[
               Text(
                 widget.session.homes[_selectedHomeIndex].name,
                 style: const TextStyle(
-                  color: Color(0xFF3A2A24),
+                  color: VedaColors.text,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 12),
@@ -375,124 +373,11 @@ class _AlarmHistoryCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    Color accent;
-
-    if (alarm.isCritical) {
-      accent = const Color(0xFFD92D20);
-    } else {
-      accent = const Color(0xFFF28C28);
-    }
-
-    if (alarm.isResolved) {
-      accent = alarm.isCritical
-          ? const Color(0xFFE36A61)
-          : const Color(0xFFB58B59);
-    }
-
-    String timeText = DateTimeFormatter.compact(alarm.startedAt);
-
-    if (alarm.resolvedAt != null && alarm.resolvedAt!.isNotEmpty) {
-      timeText = '$timeText → ${DateTimeFormatter.compact(alarm.resolvedAt!)}';
-    }
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
+  Widget build(BuildContext context) => VedaAlarmCard(
+        alarm: alarm,
+        sourceLabel: sourceLabel,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: Ink(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: const Color(0xFFF0E7DF),
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.10),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  icon,
-                  color: accent,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      alarm.typeLabel,
-                      style: const TextStyle(
-                        color: Color(0xFF3A2A24),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${alarm.severityLabel} • $sourceLabel',
-                      style: const TextStyle(
-                        color: Color(0xFF81746C),
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      timeText,
-                      style: const TextStyle(
-                        color: Color(0xFF9A8D85),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      alarm.statusLabel,
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Color(0xFFB3A79F),
-                    size: 20,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      );
 }
 
 class _HistoryMessageCard extends StatelessWidget {
@@ -514,14 +399,14 @@ class _HistoryMessageCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
         children: [
           Icon(
             icon,
-            color: const Color(0xFFB85C3B),
+            color: VedaColors.primary,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -531,15 +416,15 @@ class _HistoryMessageCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    color: Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    color: Color(0xFF776A63),
+                    color: VedaColors.secondary,
                     height: 1.3,
                   ),
                 ),

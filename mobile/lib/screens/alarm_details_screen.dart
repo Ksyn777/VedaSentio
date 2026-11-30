@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
+import '../widgets/veda_alarm_card.dart';
 
 import '../models/alarm.dart';
 import '../utils/date_time_formatter.dart';
@@ -7,39 +9,13 @@ class AlarmDetailsScreen extends StatelessWidget {
   const AlarmDetailsScreen({
     required this.alarm,
     required this.sourceLabel,
+    this.onAcknowledge,
     super.key,
   });
 
   final Alarm alarm;
   final String sourceLabel;
-
-  Color _accentColor() {
-    if (alarm.isCritical) {
-      return const Color(0xFFD92D20);
-    }
-
-    return const Color(0xFFF28C28);
-  }
-
-  IconData _alarmIcon() {
-    if (alarm.alarmType == 'sos') {
-      return Icons.sos;
-    }
-
-    if (alarm.alarmType == 'smoke') {
-      return Icons.local_fire_department_outlined;
-    }
-
-    if (alarm.alarmType == 'flood') {
-      return Icons.water_drop_outlined;
-    }
-
-    if (alarm.alarmType == 'device_offline') {
-      return Icons.wifi_off_rounded;
-    }
-
-    return Icons.warning_amber_rounded;
-  }
+  final VoidCallback? onAcknowledge;
 
   String _resolutionLabel() {
     if (alarm.resolutionSource == null || alarm.resolutionSource!.isEmpty) {
@@ -64,74 +40,38 @@ class AlarmDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color accent = _accentColor();
-
     return Scaffold(
-      backgroundColor: const Color(0xFFFFF8F0),
+      backgroundColor: VedaColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFFFF8F0),
+        backgroundColor: VedaColors.background,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: const Text(
           'Szczegóły alarmu',
           style: TextStyle(
-            color: Color(0xFF3A2A24),
-            fontWeight: FontWeight.w800,
+            color: VedaColors.text,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: accent,
-              borderRadius: BorderRadius.circular(26),
+          VedaAlarmCard(alarm: alarm),
+          if (onAcknowledge != null && alarm.status == 'active') ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(context).pop();
+                onAcknowledge!();
+              },
+              child: const Text('Potwierdź alarm'),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.20),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    _alarmIcon(),
-                    color: Colors.white,
-                    size: 30,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        alarm.typeLabel,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${alarm.severityLabel} • ${alarm.statusLabel}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+            const SizedBox(height: 8),
+            const Text(
+                'Potwierdzenie nie kończy alarmu. Zagrożenie może nadal trwać.',
+                style: TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          ],
           const SizedBox(height: 20),
           _DetailsCard(
             title: 'Informacje',
@@ -147,6 +87,11 @@ class AlarmDetailsScreen extends StatelessWidget {
                   label: 'Identyfikator urządzenia',
                   value: alarm.deviceId,
                 ),
+              _DetailsRow(
+                icon: Icons.home_outlined,
+                label: 'Gospodarstwo',
+                value: alarm.homeId,
+              ),
               _DetailsRow(
                 icon: Icons.flag_outlined,
                 label: 'Poziom',
@@ -175,6 +120,11 @@ class AlarmDetailsScreen extends StatelessWidget {
                   label: 'Potwierdzono',
                   value: DateTimeFormatter.compact(alarm.acknowledgedAt!),
                 ),
+              if (alarm.acknowledgedBy != null)
+                _DetailsRow(
+                    icon: Icons.person_outline,
+                    label: 'Potwierdził',
+                    value: 'ID ${alarm.acknowledgedBy}'),
               if (alarm.resolvedAt != null && alarm.resolvedAt!.isNotEmpty)
                 _DetailsRow(
                   icon: Icons.check_circle_outline_rounded,
@@ -196,7 +146,7 @@ class AlarmDetailsScreen extends StatelessWidget {
               color: Colors.white,
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: const Color(0xFFF0E7DF),
+                color: VedaColors.border,
               ),
             ),
             child: const Row(
@@ -204,14 +154,14 @@ class AlarmDetailsScreen extends StatelessWidget {
               children: [
                 Icon(
                   Icons.info_outline_rounded,
-                  color: Color(0xFFB85C3B),
+                  color: VedaColors.primary,
                 ),
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     'Historia alarmu jest zachowywana po jego zakończeniu, aby opiekun mógł później sprawdzić przebieg zdarzenia.',
                     style: TextStyle(
-                      color: Color(0xFF776A63),
+                      color: VedaColors.secondary,
                       height: 1.4,
                     ),
                   ),
@@ -242,7 +192,7 @@ class _DetailsCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Column(
@@ -251,9 +201,9 @@ class _DetailsCard extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              color: Color(0xFF3A2A24),
+              color: VedaColors.text,
               fontSize: 17,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 14),
@@ -284,7 +234,7 @@ class _DetailsRow extends StatelessWidget {
         children: [
           Icon(
             icon,
-            color: const Color(0xFFB85C3B),
+            color: VedaColors.primary,
             size: 20,
           ),
           const SizedBox(width: 12),
@@ -295,17 +245,17 @@ class _DetailsRow extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: Color(0xFF9A8D85),
+                    color: VedaColors.secondary,
                     fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   value,
                   style: const TextStyle(
-                    color: Color(0xFF5C4F48),
-                    fontWeight: FontWeight.w700,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
