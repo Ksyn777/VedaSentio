@@ -77,6 +77,7 @@ nlohmann::json Database::registry_write(long long actor, const std::string& acti
         if (!row[0]["same"].as<bool>()) reject(409,"idempotency_conflict","Idempotency key already used with different data.");
         if (!row[0]["response"].is_null()) {
             auto result = Json::parse(row[0]["response"].as<std::string>());
+            if (action == "create_home") authorize(tx, actor, result.at("id").get<std::string>());
             tx.commit();
             return result;
         }
