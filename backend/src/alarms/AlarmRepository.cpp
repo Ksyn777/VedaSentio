@@ -1,4 +1,5 @@
 #include "AlarmRepository.h"
+#include "../mqtt/MqttSecurityPolicy.h"
 
 #include <nlohmann/json.hpp>
 #include <pqxx/pqxx>
@@ -218,10 +219,63 @@ AlarmRepository::AlarmRepository(
 {
 }
 
-std::optional<Alarm> AlarmRepository::process_event(
-    const SensorEvent& event,
-    long long event_id
-) const
+std::optional<Alarm> AlarmRepository::process_event(const SensorEvent &event, long long event_id) const
+{
+    pqxx::connection conn(connection_string_);
+    pqxx::work tx(conn);
+    const auto row = tx.exec("SELECT device_type FROM devices WHERE home_id=$1 AND id=$2 AND is_active AND "
+                             "NOT revocation_pending FOR UPDATE",
+                             pqxx::params{event.home_id, event.device_id});
+    if (row.empty() || !profile_allows_event(row[0][0].as<std::string>(), event.event_type))
+        return std::nullopt;
+    auto result = process_event_in_transaction(tx, event, event_id);
+    tx.commit();
+    return result;
+}
+
+std::optional<Alarm> AlarmRepository::ingest_event(const SensorEvent &event, bool allow_legacy_qa) const
+{
+    pqxx::connection conn(connection_string_);
+    pqxx::work tx(conn);
+    const auto row =
+        tx.exec("SELECT d.device_type,d.lifecycle FROM devices d "
+                "WHERE d.home_id=$1 AND d.id=$2 AND d.is_active AND NOT d.revocation_pending AND ("
+                "($3::boolean AND d.lifecycle IS NULL) OR (d.lifecycle IN ('paired','active') AND EXISTS("
+                "SELECT 1 FROM device_mqtt_credentials c WHERE c.home_id=d.home_id AND c.device_id=d.id AND "
+                "c.state='ready'))) FOR UPDATE",
+                pqxx::params{event.home_id, event.device_id, allow_legacy_qa});
+    if (row.empty() || !profile_allows_event(row[0]["device_type"].as<std::string>(), event.event_type))
+        throw std::runtime_error("Device cannot ingest this event.");
+    if (!row[0]["lifecycle"].is_null() && row[0]["lifecycle"].as<std::string>() == "paired" &&
+        event.event_type != "heartbeat")
+        throw std::runtime_error("First authenticated heartbeat is required.");
+    tx.exec("UPDATE devices SET last_seen_at=now(),"
+            "revision=revision+CASE WHEN lifecycle='paired' THEN 1 ELSE 0 END,"
+            "lifecycle=CASE WHEN lifecycle='paired' THEN 'active' ELSE lifecycle END "
+            "WHERE home_id=$1 AND id=$2",
+            pqxx::params{event.home_id, event.device_id});
+    tx.exec(
+        "UPDATE alarms SET status='resolved',resolved_at=now(),resolution_source='sensor',updated_at=now() "
+        "WHERE home_id=$1 AND device_id=$2 AND alarm_type='device_offline' AND status IN "
+        "('active','acknowledged')",
+        pqxx::params{event.home_id, event.device_id});
+    std::optional<Alarm> result;
+    if (event.event_type != "heartbeat")
+    {
+        const auto inserted = tx.exec(
+            "INSERT INTO sensor_events(topic,payload,home_id,device_id,event_type,value,device_timestamp) "
+            "VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::timestamptz) RETURNING id",
+            pqxx::params{event.topic, event.raw_payload, event.home_id, event.device_id, event.event_type,
+                         event.value_json, event.device_timestamp});
+        result = process_event_in_transaction(tx, event, inserted[0][0].as<long long>());
+    }
+    tx.commit();
+    return result;
+}
+
+std::optional<Alarm> AlarmRepository::process_event_in_transaction(pqxx::transaction_base &transaction,
+                                                                   const SensorEvent &event,
+                                                                   long long event_id) const
 {
     const auto rule =
         rule_for_event(
@@ -232,14 +286,6 @@ std::optional<Alarm> AlarmRepository::process_event(
     {
         return std::nullopt;
     }
-
-    pqxx::connection connection(
-        connection_string_
-    );
-
-    pqxx::work transaction(
-        connection
-    );
 
     std::optional<Alarm> newly_opened_alarm;
 
@@ -372,8 +418,6 @@ std::optional<Alarm> AlarmRepository::process_event(
                 << " from sensor event.\n";
         }
     }
-
-    transaction.commit();
 
     return newly_opened_alarm;
 }

@@ -15,6 +15,8 @@ void Database::update_device_last_seen(const std::string&, const std::string&) c
 long long Database::save_event(const SensorEvent&) const { throw std::logic_error("Unexpected storage call"); }
 bool AlarmRepository::resolve_device_offline_alarm(const std::string&, const std::string&) const { throw std::logic_error("Unexpected storage call"); }
 std::optional<Alarm> AlarmRepository::process_event(const SensorEvent&, long long) const { throw std::logic_error("Unexpected storage call"); }
+int ingested_events=0;
+std::optional<Alarm> AlarmRepository::ingest_event(const SensorEvent&, bool) const { ++ingested_events; return std::nullopt; }
 void PushNotificationService::send_alarm_notification(const Alarm&) { throw std::logic_error("Unexpected push call"); }
 
 void require(bool condition, const char* description) {
@@ -23,10 +25,27 @@ void require(bool condition, const char* description) {
 
 int main() {
     try {
+#ifdef _WIN32
+        _putenv_s("VEDASENTIO_QA_MQTT_PLAINTEXT","true");
+#else
+        setenv("VEDASENTIO_QA_MQTT_PLAINTEXT","true",1);
+#endif
         Database database("unused");
         AlarmRepository alarms("unused");
-        MqttClient client("unused", "test", "vedasentio/+/+/event", 1, database, alarms, nullptr);
+        MqttClient client("tcp://127.0.0.1:28883", "test", "vedasentio/+/+/event", 1, database, alarms, nullptr);
         client.start("test", "test");
+        auto input=std::make_shared<mqtt::message>();
+        input->topic="vedasentio/home_test/sos_test/event";
+        input->payload=R"({"timestamp":"2026-11-30T12:00:00Z","event_type":"sos_pressed","value":true})";
+        client.message_arrived(input);
+        require(ingested_events==0,"Callback must enqueue without accessing DB or waiting for broker RPC locks");
+        client.process_pending();
+        require(ingested_events==1,"Existing backend loop must process queued events");
+        for (int i=0;i<257;++i) client.message_arrived(input);
+        for (int batch=0;batch<8;++batch) client.process_pending();
+        require(ingested_events==257,"Queue must cap memory at 256 events and drain bounded batches");
+
+
         require(mqtt::test::options.minimum == 1 && mqtt::test::options.maximum == 30,
                 "Paho automatic reconnect must use 1-30 seconds");
         require(mqtt::test::options.clean, "Clean session must remain enabled");

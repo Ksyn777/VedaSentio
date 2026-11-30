@@ -9,8 +9,10 @@
 namespace mqtt {
 using exception = std::runtime_error;
 struct message {
-    std::string get_topic() const { return {}; }
-    std::string to_string() const { return {}; }
+    bool is_retained() const { return false; }
+    std::string topic, payload;
+    std::string get_topic() const { return topic; }
+    std::string to_string() const { return payload; }
 };
 using const_message_ptr = std::shared_ptr<const message>;
 class callback {
@@ -21,6 +23,7 @@ public:
     virtual void message_arrived(const_message_ptr) {}
 };
 struct connect_options {
+    template<class T> void set_ssl(const T&) {}
     bool clean = false;
     int minimum = 0;
     int maximum = 0;

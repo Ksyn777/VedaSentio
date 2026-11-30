@@ -3,6 +3,9 @@
 #include <mqtt/async_client.h>
 
 #include <atomic>
+#include <deque>
+#include <mutex>
+#include "../model/SensorEvent.h"
 #include <string>
 
 class AlarmRepository;
@@ -27,6 +30,9 @@ public:
         const std::string& password
     );
 
+    // Called by the existing backend loop, never from a Paho callback.
+    void process_pending();
+
     void connected(const std::string& cause) override;
 
     void connection_lost(
@@ -38,6 +44,9 @@ public:
     ) override;
 
 private:
+    std::mutex pending_mutex_;
+    std::deque<SensorEvent> pending_;
+    static constexpr std::size_t MAX_PENDING_EVENTS=256;
     std::string server_address_;
     std::string topic_filter_;
     int qos_;

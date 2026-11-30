@@ -1,0 +1,37 @@
+name: MQTT device security
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "database/**"
+      - "scripts/*mqtt*"
+      - ".github/workflows/mqtt-device-security.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mqtt-device-security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev nlohmann-json3-dev libsodium-dev libssl-dev libcpp-httplib-dev libpaho-mqttpp-dev
+      - name: Install patched libpqxx 7.10.7
+        run: |
+          git clone --depth 1 --branch 7.10.7 https://github.com/jtv/libpqxx.git "$RUNNER_TEMP/libpqxx"
+          cmake -S "$RUNNER_TEMP/libpqxx" -B "$RUNNER_TEMP/libpqxx/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DSKIP_BUILD_TEST=ON
+          cmake --build "$RUNNER_TEMP/libpqxx/build" --parallel 2
+          sudo cmake --install "$RUNNER_TEMP/libpqxx/build"
+          sudo ldconfig
+      - name: Build real backend handlers with FCM forbidden in QA
+        run: bash scripts/build_mqtt_security_linux.sh "$RUNNER_TEMP/vs74-bin"
+      - name: Real TLS, ACL, lifecycle, failure and race acceptance
+        run: python3 scripts/test_mqtt_device_security.py --confirm-isolated --binary-directory "$RUNNER_TEMP/vs74-bin"

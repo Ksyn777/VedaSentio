@@ -125,10 +125,10 @@ nlohmann::json Database::registry_write(long long actor, const std::string& acti
                 body.value("name",std::string{}),body.contains("room"),body.value("room",std::string{})});
         } else {
             reason=body.at("reason").get<std::string>();
-            // No broker administration in #73. Previously enabled identities
-            // remain pending revocation until #74; database ingest is disabled.
+            // Deny ingest in this transaction; #74 reconciles the broker revoke.
+            // Pending devices can already have partially granted credentials.
             tx.exec("UPDATE devices SET is_active=false,lifecycle='retired',"
-                "revocation_pending=$3,revision=revision+1,updated_at=now() WHERE home_id=$1 AND id=$2",
+                "revocation_pending=($3 OR EXISTS(SELECT 1 FROM device_mqtt_credentials c WHERE c.home_id=$1 AND c.device_id=$2 AND c.state!=\'revoked\')),revision=revision+1,updated_at=now() WHERE home_id=$1 AND id=$2",
                 pqxx::params{home,device,state!="pending"});
         }
         result=device_result(tx,home,device);

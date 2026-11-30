@@ -1,5 +1,6 @@
 #include "MqttClient.h"
 #include "SensorEventParser.h"
+#include "MqttTls.h"
 
 #include "../alarms/AlarmRepository.h"
 #include "../database/Database.h"
@@ -75,6 +76,8 @@ void MqttClient::start(
             )
             .finalize();
 
+    configure_mqtt_tls(connection_options,server_address_);
+
     std::cout
         << "[MQTT] Connecting to "
         << server_address_
@@ -139,109 +142,38 @@ void MqttClient::connection_lost(
         << "\n[MQTT] Automatic reconnect is enabled.\n";
 }
 
-void MqttClient::message_arrived(
-    mqtt::const_message_ptr message
-)
-{
-    const std::string topic =
-        message->get_topic();
-
-    const std::string payload =
-        message->to_string();
-
-    std::cout
-        << "\n[MQTT] Message received\n";
-
-    std::cout
-        << "Topic:   "
-        << topic
-        << '\n';
-
-    std::cout
-        << "Payload: "
-        << payload
-        << '\n';
-
-    try
-    {
-        const SensorEvent event =
-            parse_sensor_event(
-                topic,
-                payload
-            );
-
-        std::cout
-            << "[EVENT] home_id="
-            << event.home_id
-            << " device_id="
-            << event.device_id
-            << " event_type="
-            << event.event_type
-            << '\n';
-
-        database_.validate_device(
-            event.home_id,
-            event.device_id
-        );
-
-        std::cout
-            << "[DEVICE] Registered and active.\n";
-
-        database_.update_device_last_seen(
-            event.home_id,
-            event.device_id
-        );
-
-        alarms_.resolve_device_offline_alarm(
-            event.home_id,
-            event.device_id
-        );
-
-        if (event.event_type == "heartbeat")
-        {
-            std::cout
-                << "[HEARTBEAT] Device last_seen updated.\n";
-
+void MqttClient::message_arrived(mqtt::const_message_ptr message) {
+    try {
+        if (message->is_retained()) throw std::runtime_error("Retained event rejected.");
+        auto event=parse_sensor_event(message->get_topic(),message->to_string());
+        std::lock_guard<std::mutex> lock(pending_mutex_);
+        if (pending_.size()>=MAX_PENDING_EVENTS) {
+            std::cerr<<"[MQTT] Ingest queue full; event not accepted. No storage receipt was issued.\n";
             return;
         }
-
-        const long long event_id =
-            database_.save_event(
-                event
-            );
-
-        const auto newly_opened_alarm =
-            alarms_.process_event(
-                event,
-                event_id
-            );
-
-        if (
-            newly_opened_alarm.has_value() &&
-            push_notifications_ != nullptr
-        )
-        {
-            try
-            {
-                push_notifications_
-                    ->send_alarm_notification(
-                        newly_opened_alarm.value()
-                    );
-            }
-            catch (const std::exception& push_error)
-            {
-                std::cerr
-                    << "[PUSH] Alarm saved, but notification failed: "
-                    << push_error.what()
-                    << '\n';
-            }
-        }
+        pending_.push_back(std::move(event));
+    } catch (...) {
+        std::cerr<<"[MQTT] Invalid event rejected.\n";
     }
-    catch (const std::exception& error)
-    {
-        std::cerr
-            << "[EVENT] Rejected: "
-            << error.what()
-            << '\n';
+}
+
+void MqttClient::process_pending() {
+    for (int count=0;count<32;++count) {
+        SensorEvent event;
+        {
+            std::lock_guard<std::mutex> lock(pending_mutex_);
+            if (pending_.empty()) return;
+            event=std::move(pending_.front());
+            pending_.pop_front();
+        }
+        try {
+            const auto alarm=alarms_.ingest_event(event,mqtt_plaintext_qa());
+            if (alarm && push_notifications_) {
+                try { push_notifications_->send_alarm_notification(*alarm); }
+                catch (...) { std::cerr<<"[PUSH] Alarm saved, but delivery unavailable.\n"; }
+            }
+        } catch (...) {
+            std::cerr<<"[EVENT] Invalid or unauthorized event rejected, or storage unavailable.\n";
+        }
     }
 }

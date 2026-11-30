@@ -4,6 +4,8 @@
 #include "auth/JwtService.h"
 #include "database/Database.h"
 #include "mqtt/MqttClient.h"
+#include "mqtt/MqttTls.h"
+#include "mqtt/DynamicSecurityBroker.h"
 #include "push/PushNotificationService.h"
 #include "security/CryptoService.h"
 #include "users/UserRepository.h"
@@ -250,9 +252,11 @@ void check_device_connection_status(
 
 int main()
 {
+    std::cout << std::unitbuf;
     try
     {
         const RuntimeConfig config = RuntimeConfig::from_environment();
+        validate_mqtt_transport(config.mqtt_address());
 
         std::cout
             << "[VedaSentio] Backend starting...\n";
@@ -325,6 +329,16 @@ int main()
                 << "Automatic push notifications are disabled.\n";
         }
 
+        std::unique_ptr<DynamicSecurityBroker> broker_security;
+        std::unique_ptr<DeviceSecurityService> device_security;
+        if (!mqtt_plaintext_qa()) {
+            const auto admin_user=require_env("VEDASENTIO_MQTT_ADMIN_USER");
+            if (admin_user==mqtt_username) throw std::runtime_error("MQTT backend and admin must be separate identities.");
+            broker_security=std::make_unique<DynamicSecurityBroker>(
+                config.mqtt_address(),admin_user,require_env("VEDASENTIO_MQTT_ADMIN_PASSWORD"));
+            device_security=std::make_unique<DeviceSecurityService>(database_connection_string,crypto,*broker_security);
+        }
+
         ApiServer api_server(
             database,
             users,
@@ -370,6 +384,7 @@ int main()
 
         while (true)
         {
+            mqtt_client.process_pending();
             const auto now =
                 std::chrono::steady_clock::now();
 
@@ -380,6 +395,10 @@ int main()
                 )
             )
             {
+                if (device_security) {
+                    try { device_security->reconcile_pending(); }
+                    catch (...) { std::cerr << "[MQTT SECURITY] Reconciliation unavailable; pending devices remain blocked.\n"; }
+                }
                 check_device_connection_status(
                     database,
                     alarms,
@@ -391,9 +410,7 @@ int main()
             }
 
             std::this_thread::sleep_for(
-                std::chrono::seconds(
-                    1
-                )
+                std::chrono::milliseconds(100)
             );
         }
     }

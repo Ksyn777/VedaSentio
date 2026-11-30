@@ -89,6 +89,12 @@ try {
     if ($read.id -ne $device.id -or $read.lifecycle -ne 'retired') { throw 'Registry QA history identity lost.' }
     Write-Host '[REGISTRY QA] PASS home create/replay/edit, pending device, role-bound API, validation, revision conflict and retire.'
 
+    # Security changes must preserve real PostgreSQL encryption/auth/atomicity as well.
+    foreach ($tool in @('vedasentio_crypto_test','vedasentio_user_security_test','vedasentio_atomic_user_test')) {
+        & "$binaryDir/$tool.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Security persistence regression failed: $tool" }
+    }
+
     & "$binaryDir/vedasentio_alarm_flow_test.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Alarm regression failed.' }
 

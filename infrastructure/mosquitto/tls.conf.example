@@ -1,0 +1,15 @@
+# Template only, not deployed. Mosquitto 2.1.2 tested in #74.
+# Keep keys and dynamic-security.json outside the repository, with restrictive ACLs.
+listener 8883
+allow_anonymous false
+certfile /run/vedasentio-tls/server-chain.pem
+keyfile /run/vedasentio-tls/server.key
+tls_version tlsv1.2
+retain_available false
+message_size_limit 4096
+plugin /usr/lib/mosquitto_dynamic_security.so
+plugin_opt_config_file /var/lib/mosquitto/dynamic-security.json
+# Initialize separate admin/backend identities; all unmatched ACLs must deny.
+# Only backend: subscribe exact filter vedasentio/+/+/event, receive that filter,
+# future publish vedasentio/+/+/receipt. Admin: private $CONTROL topic only.
+# OS/network access to the administration identity is restricted by deployment #81.
