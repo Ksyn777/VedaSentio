@@ -1456,6 +1456,11 @@
                       "properties": {
                         "state": {
                           "const": "paired"
+                        },
+                        "credential_envelope": {
+                          "type": "string",
+                          "maxLength": 8192,
+                          "description": "Encrypted only to verified recipient key; present only after broker confirmation"
                         }
                       },
                       "required": [
