@@ -12,8 +12,12 @@ inline bool profile_allows_event(const std::string &profile, const std::string &
          {"smoke_detector", "smoke_detected", "smoke_cleared"},
          {"co_detector", "co_detected", "co_cleared"},
          {"gas_detector", "gas_detected", "gas_cleared"}}};
+    const std::string canonical = profile == "gas_sensor"     ? "gas_detector"
+                                  : profile == "co_sensor"    ? "co_detector"
+                                  : profile == "smoke_sensor" ? "smoke_detector"
+                                                              : profile;
     for (const auto &item : profiles)
-        if (profile == item[0])
+        if (canonical == item[0])
             return event == "heartbeat" || event == item[1] || event == item[2];
     return false;
 }

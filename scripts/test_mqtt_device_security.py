@@ -1,5 +1,7 @@
 """#74 real broker/native backend/PostgreSQL tests; owned disposable loopback QA."""
 import argparse
+from datetime import datetime, timedelta, timezone
+from itertools import count
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -32,7 +34,7 @@ def inventory():
     stable=[{"id":r["Id"],"config":r["Config"],"host":r["HostConfig"],
              "mounts":sorted(r["Mounts"],key=lambda m:m["Destination"]),"started":r["State"]["StartedAt"]} for r in rows]
     stable.sort(key=lambda r:r["id"])
-    return hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
+    return {r["id"]:hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in stable}
 def free_port():
     with socket.socket() as s:s.bind(("127.0.0.1",0));return s.getsockname()[1]
 def wait_for(check,label,timeout=45):
@@ -190,7 +192,10 @@ def main():
                 return home,post("/api/homes/"+home+"/devices",{"name":"Security QA","device_type":profile})["id"]
             def path(identity):return "/api/homes/"+identity[0]+"/devices/"+identity[1]
             def topic(identity):return "vedasentio/"+identity[0]+"/"+identity[1]+"/event"
-            def event(kind,value=True):return json.dumps({"timestamp":"2026-11-30T12:00:00Z","event_type":kind,"value":value})
+            clock=count()
+            def event(kind,value=True):
+                stamp=(datetime(2026,11,30,12,tzinfo=timezone.utc)+timedelta(seconds=next(clock))).strftime("%Y-%m-%dT%H:%M:%SZ")
+                return json.dumps({"timestamp":stamp,"event_type":kind,"value":value})
             def credential(identity,**kwargs):return native("provision",*identity,**kwargs)
             def device_client(c):return Client(mqtt_port,ca,c["username"],c["password"],c["username"])
             def where(identity):return "home_id='"+identity[0]+"' AND device_id='"+identity[1]+"'"
@@ -211,7 +216,15 @@ def main():
                 time.sleep(.5);expect(stored(first)==0,"paired device requires first heartbeat")
                 expect(client.publish(topic(first),event("heartbeat"))<128,"authenticated heartbeat")
                 wait_for(lambda:state(first)["lifecycle"]=="active","first heartbeat")
-                client.publish(topic(first),event("sos_pressed"));wait_for(lambda:stored(first)==1,"stored SOS")
+                started=time.monotonic()
+                opening=json.loads(event("sos_pressed"))
+                client.publish(topic(first),json.dumps(opening));wait_for(lambda:stored(first)==1,"stored SOS")
+                expect(time.monotonic()-started<5,"healthy ingest completes within 5s QA budget")
+                older=(datetime.strptime(opening["timestamp"],"%Y-%m-%dT%H:%M:%SZ")-timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for stamp in [older,opening["timestamp"]]:
+                    stale_clear={"timestamp":stamp,"event_type":"sos_resolved","value":False}
+                    native("ingest",ok=False,payload={"topic":topic(first),"payload":stale_clear})
+                expect(stored(first)==1 and sql("SELECT count(*) FROM alarms WHERE "+where(first)+" AND status='active';")=="1","delayed or ambiguous clear cannot resolve a newer alarm")
                 expect(client.publish(topic(second),event("door_opened"))>=128,"foreign home publication denied")
                 expect(client.publish("vedasentio/"+first[0]+"/different_device/event",event("sos_pressed"))>=128,"device impersonation topic denied")
                 expect(client.publish("$CONTROL/dynamic-security/v1",'{"commands":[]}')>=128,"device admin command denied")
@@ -326,7 +339,12 @@ def main():
                 info=json.loads(docker("network","inspect",network).stdout)[0]
                 if info["Name"]!=name or info["Labels"].get("org.vedasentio.qa")!=qa_id:raise RuntimeError("Network ownership mismatch.")
                 docker("network","rm",network)
-            expect(inventory()==before,"existing Docker configuration and start times unchanged")
+            after=inventory()
+            if after!=before:
+                print("[MQTT SECURITY QA] Inventory mismatch: added="+str(len(after.keys()-before.keys()))+
+                      " removed="+str(len(before.keys()-after.keys()))+
+                      " changed="+str(sum(before[key]!=after[key] for key in before.keys()&after.keys())),flush=True)
+            expect(after==before,"existing Docker configuration and start times unchanged")
 
 if __name__=="__main__":
     main()

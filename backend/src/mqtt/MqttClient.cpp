@@ -107,7 +107,7 @@ void MqttClient::start(
 
 void MqttClient::connected(const std::string&)
 {
-    if (first_connection_.exchange(false))
+    if (!accepting_.load() || first_connection_.exchange(false))
     {
         return;
     }
@@ -142,38 +142,97 @@ void MqttClient::connection_lost(
         << "\n[MQTT] Automatic reconnect is enabled.\n";
 }
 
-void MqttClient::message_arrived(mqtt::const_message_ptr message) {
-    try {
-        if (message->is_retained()) throw std::runtime_error("Retained event rejected.");
-        auto event=parse_sensor_event(message->get_topic(),message->to_string());
+void MqttClient::message_arrived(mqtt::const_message_ptr message)
+{
+    try
+    {
+        if (message->is_retained())
+            throw std::runtime_error("Retained event rejected.");
+        auto event = parse_sensor_event(message->get_topic(), message->to_string());
         std::lock_guard<std::mutex> lock(pending_mutex_);
-        if (pending_.size()>=MAX_PENDING_EVENTS) {
-            std::cerr<<"[MQTT] Ingest queue full; event not accepted. No storage receipt was issued.\n";
+        if (!accepting_.load())
+            return;
+        if (pending_.size() >= MAX_PENDING_EVENTS)
+        {
+            overflowed_ = true;
+            accepting_ = false;
+            std::cerr << "[MQTT] FATAL: ingest queue overflow; stream continuity lost, including possible "
+                         "critical alarms. Backend stop required.\n";
             return;
         }
         pending_.push_back(std::move(event));
-    } catch (...) {
-        std::cerr<<"[MQTT] Invalid event rejected.\n";
+    }
+    catch (...)
+    {
+        std::cerr << "[MQTT] Invalid event rejected.\n";
     }
 }
 
-void MqttClient::process_pending() {
-    for (int count=0;count<32;++count) {
+void MqttClient::process_pending()
+{
+    std::lock_guard<std::mutex> consumer(processing_mutex_);
+    for (int count = 0; count < 32; ++count)
+    {
         SensorEvent event;
         {
             std::lock_guard<std::mutex> lock(pending_mutex_);
-            if (pending_.empty()) return;
-            event=std::move(pending_.front());
+            if (overflowed_.load())
+                throw MqttIngestOverflow();
+            if (pending_.empty())
+                return;
+            event = std::move(pending_.front());
             pending_.pop_front();
         }
-        try {
-            const auto alarm=alarms_.ingest_event(event,mqtt_plaintext_qa());
-            if (alarm && push_notifications_) {
-                try { push_notifications_->send_alarm_notification(*alarm); }
-                catch (...) { std::cerr<<"[PUSH] Alarm saved, but delivery unavailable.\n"; }
+        try
+        {
+            const auto alarm = alarms_.ingest_event(event, mqtt_plaintext_qa());
+            if (alarm && push_notifications_)
+            {
+                try
+                {
+                    push_notifications_->send_alarm_notification(*alarm);
+                }
+                catch (...)
+                {
+                    std::cerr << "[PUSH] Alarm saved, but delivery unavailable.\n";
+                }
             }
-        } catch (...) {
-            std::cerr<<"[EVENT] Invalid or unauthorized event rejected, or storage unavailable.\n";
+        }
+        catch (...)
+        {
+            std::cerr << "[EVENT] Invalid or unauthorized event rejected, or storage unavailable.\n";
         }
     }
+}
+
+std::size_t MqttClient::pending_count() const
+{
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    return pending_.size();
+}
+MqttClient::~MqttClient()
+{
+    stop();
+}
+void MqttClient::stop() noexcept
+{
+    if (stopped_.exchange(true)) return;
+    // Never wait for MQTT tokens in a callback. stop is called by its owning thread/destructor.
+    accepting_ = false;
+    try
+    {
+        client_.disable_callbacks();
+        if (!client_.disconnect()->wait_for(std::chrono::seconds(5)))
+            std::cerr << "[MQTT] Disconnect was not confirmed during stop.\n";
+    }
+    catch (...)
+    {
+        std::cerr << "[MQTT] Disconnect unavailable during stop.\n";
+    }
+    std::lock_guard<std::mutex> consumer(processing_mutex_);
+    std::lock_guard<std::mutex> lock(pending_mutex_);
+    if (!pending_.empty())
+        std::cerr << "[MQTT] STOP: " << pending_.size()
+                  << " uncommitted events discarded; storage was not confirmed.\n";
+    pending_.clear();
 }

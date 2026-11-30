@@ -34,6 +34,15 @@ int main()
             expect(profile_allows_event(profile[0], other[2]) == (profile == other));
         }
     }
+    for (const auto &legacy : {std::array{"gas_sensor", "gas_detected", "gas_cleared"},
+                               std::array{"co_sensor", "co_detected", "co_cleared"},
+                               std::array{"smoke_sensor", "smoke_detected", "smoke_cleared"}})
+    {
+        expect(profile_allows_event(legacy[0], legacy[1]));
+        expect(profile_allows_event(legacy[0], legacy[2]));
+        expect(profile_allows_event(legacy[0], "heartbeat"));
+        expect(!profile_allows_event(legacy[0], "sos_pressed"));
+    }
     expect(!profile_allows_event("unknown", "heartbeat"));
     expect(!profile_allows_event("door_contact", "device_offline"));
     std::cout << "[MQTT SECURITY POLICY] " << checks << " checks PASS\n";

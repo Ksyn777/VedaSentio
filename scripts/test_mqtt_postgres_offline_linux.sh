@@ -9,6 +9,7 @@ if [[ "${VEDASENTIO_DB_NAME:-}" != "vedasentio_mqtt_ci" ]] ||
 fi
 
 export VEDASENTIO_SMOKE_PORT="${VEDASENTIO_SMOKE_PORT:-28884}"
+export VEDASENTIO_QA_MQTT_PLAINTEXT=true
 export PGPASSWORD="${VEDASENTIO_DB_PASSWORD:?}"
 workdir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/vedasentio-mqtt-pg.XXXXXX")"
 broker_pid=""
@@ -51,6 +52,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra \
     -Ibackend/src \
     backend/tools/mqtt_postgres_offline_test.cpp \
     backend/src/mqtt/MqttClient.cpp \
+    backend/src/mqtt/MqttTls.cpp \
     backend/src/mqtt/SensorEventParser.cpp \
     backend/src/database/Database.cpp \
     backend/src/alarms/AlarmRepository.cpp \

@@ -151,6 +151,7 @@ int main() {
 
         // Heartbeats update last_seen but do not create sensor_event rows.
         require(wait_until([&] {
+            listener.process_pending();
             auto d = device_list(db);
             return d.size() == 1 && d[0].is_online;
         }, std::chrono::seconds(25)), "Initial heartbeat did not make device online.");
@@ -189,6 +190,7 @@ int main() {
 
         // Script stops broker, restarts it, then publishes another heartbeat.
         require(wait_until([&] {
+            listener.process_pending();
             auto d = device_list(db);
             auto alarms_now = alarms.get_alarms(HOME, true, 10);
             return d.size() == 1 && d[0].is_online && alarms_now.empty();
@@ -206,6 +208,7 @@ int main() {
 
         // Script publishes one door event, then checks for duplicates.
         require(wait_until([&] {
+            listener.process_pending();
             return db.get_events(HOME).size() >= 1;
         }, std::chrono::seconds(25)), "Door event was not saved after reconnect.");
 

@@ -384,7 +384,13 @@ int main()
 
         while (true)
         {
-            mqtt_client.process_pending();
+            try { mqtt_client.process_pending(); }
+            catch (const MqttIngestOverflow& error) {
+                std::cerr << "[VedaSentio] FATAL: " << error.what() << '\n' << std::flush;
+                // API is detached in the current architecture: fail-stop without
+                // unwinding its live references or accepting more data after a gap.
+                std::_Exit(EXIT_FAILURE);
+            }
             const auto now =
                 std::chrono::steady_clock::now();
 

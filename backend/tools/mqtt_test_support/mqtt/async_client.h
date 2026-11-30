@@ -57,6 +57,7 @@ inline void notify_connected() {
 }
 struct token {
     bool connection;
+    template<class T> bool wait_for(T) { return true; }
     void wait() {
         if (test::in_callback) test::waited_in_callback = true;
         if (connection) test::notify_connected();
@@ -66,6 +67,9 @@ struct token {
 class async_client {
 public:
     async_client(const std::string&, const std::string&) {}
+    void disable_callbacks() {}
+    bool is_connected() const { return true; }
+    std::shared_ptr<token> disconnect() { return std::make_shared<token>(token{false}); }
     void set_callback(callback& value) { test::receiver = &value; }
     std::shared_ptr<token> connect(const connect_options& options) {
         ++test::connects;

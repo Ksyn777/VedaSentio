@@ -153,10 +153,11 @@ void DeviceSecurityService::reconcile_pending()
 {
     pqxx::connection conn(connection_);
     pqxx::read_transaction tx(conn);
-    const auto rows =
-        tx.exec("SELECT d.home_id,d.id FROM devices d LEFT JOIN device_mqtt_credentials c ON "
-                "c.home_id=d.home_id AND c.device_id=d.id "
-                "WHERE d.revocation_pending OR c.state='pending' ORDER BY d.home_id,d.id LIMIT 32");
+    const auto rows = tx.exec(
+        "SELECT d.home_id,d.id FROM devices d LEFT JOIN device_mqtt_credentials c ON "
+        "c.home_id=d.home_id AND c.device_id=d.id "
+        "WHERE d.revocation_pending OR c.state='pending' "
+        "ORDER BY d.revocation_pending DESC,COALESCE(c.updated_at,d.updated_at),d.home_id,d.id LIMIT 1");
     for (const auto &row : rows)
     {
         // One failed identity must not starve revocation of the others.
@@ -165,7 +166,14 @@ void DeviceSecurityService::reconcile_pending()
             reconcile(row[0].as<std::string>(), row[1].as<std::string>());
         }
         catch (...)
-        { /* Pending state is the durable failure signal, with no secret logging. */
+        {
+            // Rotate failed work so one bad identity cannot starve other revocations.
+            pqxx::connection retry_conn(connection_);
+            pqxx::work retry(retry_conn);
+            retry.exec(
+                "UPDATE device_mqtt_credentials SET updated_at=now() WHERE home_id=$1 AND device_id=$2",
+                pqxx::params{row[0].as<std::string>(), row[1].as<std::string>()});
+            retry.commit();
         }
     }
 }

@@ -71,6 +71,34 @@ Bez praw po restarcie urządzenie nie publikuje; brak automatycznego szerokiego 
 Backup/restore, HA, retencja, rotacja admina/CA i produkcyjny serwer pozostają #81.
 Nie deklarujemy certyfikacji ani gotowości produkcyjnej infrastruktury.
 
+## Odbiór kolejki po wznowieniu
+
+- Pojemność: 256 oczekujących, maksymalny payload 4096 B; jeden konsument trzyma osobny mutex.
+  Callbacki nie trzymają mutexu kolejki podczas DB/push/RPC. Dwa wątki producentów i dwa
+  wywołania drain w teście nie gubią ani nie duplikują 100 zdarzeń, FIFO per urządzenie zachowane.
+- Drain: do 32 na iterację istniejącej pętli, przerwa 100 ms, bez nowego wątku. Normalne
+  rzeczywiste przyjęcie SOS ma test budżetu 5 s QA, nie gwarancję SLA.
+- Reconciler wykonuje jedną operację na cykl kontroli (10 s), priorytet revoke; nie 32 długie
+  operacje naraz. Nieudana operacja jest przesuwana na koniec swojej grupy retry. RPC może
+  opóźnić ingest; limity/rate limiting i rozdzielenie pracy produkcyjnej wymagają #76/#81.
+- Pełna kolejka ustawia trwały w pamięci błąd ciągłości. Nowe komunikaty są blokowane,
+  process_pending rzuca MqttIngestOverflow przed kolejnym wpisem. Pętla emituje FATAL
+  (w tym ostrzeżenie o możliwych utraconych alarmach krytycznych) i kończy cały proces
+  z kodem błędu. Nie udaje sukcesu i nie przetwarza kolejnych clear po luce. To świadomy
+  fail-stop: credential zdolny zalać kolejkę może spowodować DoS; ochrona tempa jest nadal
+  konieczna przed produkcją. Operator musi zbadać błąd przed restartem.
+- Jawne MqttClient.stop wyłącza callbacki/reconnect i raportuje liczbę niezapisanych wpisów
+  przed ich odrzuceniem. Jest idempotentne. Nagły kill/zanik zasilania może utracić pamięć
+  bez ostatniego logu. Brak trwałego drain/odzyskiwania i obsługi sygnałów całego backendu
+  nie jest oznaczony jako PASS; pełne graceful shutdown pozostaje ograniczeniem #76/#81.
+- Starszy lub równoczesny clear względem ostatniego zdarzenia aktywnego alarmu jest
+  odrzucany w transakcji przed last_seen i zapisem. Zachowuje zagrożenie zamiast zgadywać.
+  Przy sekundowej rozdzielczości prawidłowy clear w tej samej sekundzie może zostać
+  zachowawczo odrzucony. To świadome ograniczenie do czasu numerów sequence/boot_id #76.
+  Nowszy clear działa; nie obiecujemy porządkowania dowolnych sfałszowanych zegarów.
+- Historyczne nazwy gas_sensor/co_sensor/smoke_sensor są jawnymi aliasami profili
+  gas_detector/co_detector/smoke_detector; nie dodają nowych eventów ani uprawnień.
+
 ## Konfiguracja
 
 Secure wymaga dotychczasowych DB/JWT/Crypto oraz:
@@ -89,7 +117,11 @@ wymagane są administrator, backup/sprawdzony restore i zaplanowane okno migracj
 
 W dedykowanym worktree gałęzi feat/74-mqtt-device-security:
 
+    Set-Location 'C:/Users/kamil/.codex/worktrees/mqtt-device-security/VedaSentio-Git'
     git status --short
+    # Tylko przy czystym working tree, bez reset/clean:
+    git fetch origin
+    git pull --ff-only
     cmake --build backend/build --config Debug --parallel 2
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     ctest --test-dir backend/build -C Debug --output-on-failure

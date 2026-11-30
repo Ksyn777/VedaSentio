@@ -23,7 +23,7 @@ jobs:
       - name: Install native test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpq-dev nlohmann-json3-dev libsodium-dev libssl-dev libcpp-httplib-dev libpaho-mqttpp-dev
+          sudo apt-get install -y libpq-dev nlohmann-json3-dev libsodium-dev libssl-dev libcpp-httplib-dev libpaho-mqttpp-dev libpaho-mqtt-dev
       - name: Install patched libpqxx 7.10.7
         run: |
           git clone --depth 1 --branch 7.10.7 https://github.com/jtv/libpqxx.git "$RUNNER_TEMP/libpqxx"

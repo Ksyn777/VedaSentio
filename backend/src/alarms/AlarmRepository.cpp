@@ -249,6 +249,17 @@ std::optional<Alarm> AlarmRepository::ingest_event(const SensorEvent &event, boo
     if (!row[0]["lifecycle"].is_null() && row[0]["lifecycle"].as<std::string>() == "paired" &&
         event.event_type != "heartbeat")
         throw std::runtime_error("First authenticated heartbeat is required.");
+    const auto incoming_rule=rule_for_event(event.event_type);
+    if (incoming_rule && incoming_rule->resolves_alarm) {
+        // UTC timestamp is the only legacy ordering evidence available before #76.
+        // Equal timestamps are ambiguous: preserve the hazard, never guess a clear.
+        const auto newer=tx.exec(
+            "SELECT 1 FROM alarms a JOIN sensor_events e ON e.id=a.last_event_id "
+            "WHERE a.home_id=$1 AND a.device_id=$2 AND a.alarm_type=$3 "
+            "AND a.status IN ('active','acknowledged') AND e.device_timestamp >= $4::timestamptz LIMIT 1",
+            pqxx::params{event.home_id,event.device_id,incoming_rule->alarm_type,event.device_timestamp});
+        if (!newer.empty()) throw std::runtime_error("Stale or ambiguous clear rejected.");
+    }
     tx.exec("UPDATE devices SET last_seen_at=now(),"
             "revision=revision+CASE WHEN lifecycle='paired' THEN 1 ELSE 0 END,"
             "lifecycle=CASE WHEN lifecycle='paired' THEN 'active' ELSE lifecycle END "
