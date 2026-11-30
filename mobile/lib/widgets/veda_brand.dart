@@ -8,9 +8,6 @@ class VedaBrand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.asset('assets/figma/vedasentio.png',
-              width: 56, height: 56, semanticLabel: 'Logo VedaSentio'),
-          const SizedBox(width: 12),
           Image.asset(
             'assets/figma/vedasentio.png',
             width: size,

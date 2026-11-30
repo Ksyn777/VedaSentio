@@ -225,14 +225,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         color: VedaColors.primary,
                                       ),
                                       SizedBox(width: 6),
-                                      Text(
+                                      Flexible(
+                                          child: Text(
                                         'Otwórz monitoring',
                                         style: TextStyle(
                                           color: VedaColors.primary,
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                         ),
-                                      ),
+                                      )),
                                     ],
                                   ),
                                 ],
@@ -293,27 +294,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
             height: 72,
             backgroundColor: Colors.white,
-            indicatorColor: VedaColors.primarySoft,
+            indicatorColor: VedaColors.primary,
             surfaceTintColor: Colors.transparent,
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
+                selectedIcon: Icon(Icons.home_rounded, color: Colors.white),
                 label: 'Dom',
               ),
               NavigationDestination(
                 icon: Icon(Icons.timeline_outlined),
-                selectedIcon: Icon(Icons.timeline_rounded),
+                selectedIcon: Icon(Icons.timeline_rounded, color: Colors.white),
                 label: 'Aktywność',
               ),
               NavigationDestination(
                 icon: Icon(Icons.history_outlined),
-                selectedIcon: Icon(Icons.history_rounded),
+                selectedIcon: Icon(Icons.history_rounded, color: Colors.white),
                 label: 'Historia',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded),
+                selectedIcon: Icon(Icons.person_rounded, color: Colors.white),
                 label: 'Konto',
               ),
             ],

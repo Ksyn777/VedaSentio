@@ -116,7 +116,7 @@ class VedaAlarmCard extends StatelessWidget {
                                 fontSize: 12, color: VedaColors.secondary)),
                         if (sourceLabel != null) ...[
                           const SizedBox(height: 4),
-                          Text(sourceLabel!,
+                          Text('Źródło: $sourceLabel',
                               style: const TextStyle(
                                   fontSize: 12, color: VedaColors.secondary)),
                         ],

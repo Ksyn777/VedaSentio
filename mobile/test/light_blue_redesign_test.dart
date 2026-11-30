@@ -1,0 +1,261 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vedasentio_mobile/models/alarm.dart';
+import 'package:vedasentio_mobile/models/device.dart';
+import 'package:vedasentio_mobile/models/home.dart';
+import 'package:vedasentio_mobile/models/home_details_data.dart';
+import 'package:vedasentio_mobile/models/sensor_event.dart';
+import 'package:vedasentio_mobile/models/session_data.dart';
+import 'package:vedasentio_mobile/models/user_profile.dart';
+import 'package:vedasentio_mobile/screens/account_screen.dart';
+import 'package:vedasentio_mobile/screens/activity_screen.dart';
+import 'package:vedasentio_mobile/screens/alarm_details_screen.dart';
+import 'package:vedasentio_mobile/screens/alarm_history_screen.dart';
+import 'package:vedasentio_mobile/screens/dashboard_screen.dart';
+import 'package:vedasentio_mobile/screens/home_details_screen.dart';
+import 'package:vedasentio_mobile/screens/login_screen.dart';
+import 'package:vedasentio_mobile/services/auth_service.dart';
+import 'package:vedasentio_mobile/theme/veda_theme.dart';
+import 'package:vedasentio_mobile/widgets/veda_alarm_card.dart';
+
+const _home = Home(
+    id: 'home_test',
+    name: 'Dom Aleksandry i Stanisława — gospodarstwo rodzinne',
+    role: 'owner',
+    createdAt: '');
+const _session = SessionData(
+    user: UserProfile(
+        id: 1,
+        email: 'opiekun@example.invalid',
+        firstName: 'Aleksandra',
+        lastName: 'Kowalska-Wiśniewska',
+        phone: '',
+        isActive: true,
+        createdAt: '',
+        homes: []),
+    homes: [_home]);
+Alarm _alarm(String status, {String severity = 'critical'}) => Alarm(
+    id: 1,
+    homeId: _home.id,
+    deviceId: 'sos_test',
+    alarmType: severity == 'critical' ? 'sos' : 'device_offline',
+    severity: severity,
+    status: status,
+    startedAt: '2026-11-30T10:42:00Z',
+    acknowledgedAt: status == 'acknowledged' ? '2026-11-30T10:43:00Z' : null,
+    resolvedAt: status == 'resolved' ? '2026-11-30T10:44:00Z' : null,
+    resolutionSource: status == 'resolved' ? 'sensor' : null,
+    createdAt: '',
+    updatedAt: '');
+final _event = SensorEvent(
+    id: 1,
+    homeId: _home.id,
+    deviceId: 'door_test',
+    eventType: 'door_closed',
+    value: false,
+    deviceTimestamp: '2026-11-30T10:35:00Z',
+    receivedAt: '2026-11-30T10:35:00Z');
+
+/// Fixtures exist only in tests. Application continues to use the real API.
+class _Auth extends AuthService {
+  int logins = 0;
+  @override
+  Future<SessionData> login(String email, String password) async {
+    logins++;
+    return _session;
+  }
+
+  @override
+  Future<List<SensorEvent>> loadHomeEvents(String homeId,
+          {int limit = 50}) async =>
+      [_event];
+  @override
+  Future<List<Alarm>> loadHomeAlarms(String homeId,
+          {String? status, int limit = 50}) async =>
+      [
+        _alarm('active'),
+        _alarm('acknowledged', severity: 'warning'),
+        _alarm('resolved')
+      ];
+  @override
+  Future<HomeDetailsData> loadHomeDetails(String homeId,
+          {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
+      HomeDetailsData(devices: const [
+        Device(
+            homeId: 'home_test',
+            id: 'door_test',
+            deviceType: 'door_contact',
+            name: 'Czujnik drzwi wejściowych przy pokoju osoby pod opieką',
+            isActive: true,
+            isOnline: true,
+            lastSeenAt: '2026-11-30T10:40:00Z',
+            createdAt: '')
+      ], recentEvents: [
+        _event
+      ], latestEventsByDevice: {
+        'door_test': _event
+      }, activeAlarms: [
+        _alarm('active')
+      ], alarmHistory: [
+        _alarm('resolved')
+      ]);
+}
+
+Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
+  if (!const bool.fromEnvironment('VEDASENTIO_EXPORT_WIDGETS')) return;
+  await tester.runAsync(() async {
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('build/redesign-preview/$name.png');
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+void main() {
+  for (final status in ['active', 'acknowledged', 'resolved']) {
+    testWidgets('alarm $status keeps text and correct palette', (tester) async {
+      final alarm = _alarm(status);
+      expect(
+          AlarmPalette.forAlarm(alarm).background,
+          status == 'resolved'
+              ? VedaColors.resolvedSoft
+              : VedaColors.criticalSoft);
+      await tester.pumpWidget(MaterialApp(
+          theme: buildVedaTheme(),
+          home: Scaffold(body: VedaAlarmCard(alarm: alarm))));
+      await tester.pumpAndSettle();
+      expect(find.text(alarm.statusLabel), findsOneWidget);
+      expect(find.text('Krytyczny •'), findsOneWidget);
+      expect(find.text('Alarm SOS'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  test('acknowledged warning remains orange; only resolved turns green', () {
+    expect(
+        AlarmPalette.forAlarm(_alarm('acknowledged', severity: 'warning'))
+            .background,
+        VedaColors.warningSoft);
+    expect(
+        AlarmPalette.forAlarm(_alarm('resolved', severity: 'warning'))
+            .background,
+        VedaColors.resolvedSoft);
+  });
+  for (final width in [320.0, 390.0, 430.0, 1280.0]) {
+    for (final scale in [1.0, 1.5]) {
+      testWidgets(
+          'all screens fit $width dp, text scale $scale, long Polish names',
+          (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 900);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final auth = _Auth();
+        addTearDown(auth.dispose);
+        final screens = <String, Widget>{
+          'login': LoginScreen(auth: auth, onLogin: (_) {}),
+          'dashboard': DashboardScreen(
+              session: _session,
+              auth: auth,
+              onLogout: () async {},
+              onSessionExpired: () async {}),
+          'monitoring': HomeDetailsScreen(
+              home: _home, authService: auth, onSessionExpired: () async {}),
+          'details': AlarmDetailsScreen(
+              alarm: _alarm('active'), sourceLabel: 'Przycisk SOS'),
+          'activity': Scaffold(
+              body: ActivityScreen(
+                  session: _session,
+                  auth: auth,
+                  onSessionExpired: () async {})),
+          'history': Scaffold(
+              body: AlarmHistoryScreen(
+                  session: _session,
+                  auth: auth,
+                  onSessionExpired: () async {})),
+          'account': Scaffold(
+              body: AccountScreen(session: _session, onLogout: () async {})),
+        };
+        for (final entry in screens.entries) {
+          final key = GlobalKey();
+          await tester.pumpWidget(MaterialApp(
+              theme: buildVedaTheme(),
+              builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!),
+              home: RepaintBoundary(key: key, child: entry.value)));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: entry.key);
+          if (width == 390 && scale == 1)
+            await _capture(tester, key, entry.key);
+          final scroll = find.byType(Scrollable).hitTestable();
+          if (scroll.evaluate().isNotEmpty) {
+            for (var i = 0; i < 6; i++) {
+              await tester.drag(scroll.first, const Offset(0, -500));
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull,
+                  reason: entry.key + ' scrolled');
+            }
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+  }
+  testWidgets('login keeps validation and successful callback', (tester) async {
+    final auth = _Auth();
+    addTearDown(auth.dispose);
+    SessionData? result;
+    await tester.pumpWidget(MaterialApp(
+        theme: buildVedaTheme(),
+        home: LoginScreen(auth: auth, onLogin: (session) => result = session)));
+    await tester.ensureVisible(find.text('Zaloguj'));
+    await tester.tap(find.text('Zaloguj'));
+    await tester.pumpAndSettle();
+    expect(auth.logins, 0);
+    expect(find.text('Podaj e-mail.'), findsOneWidget);
+    expect(find.text('Podaj hasło.'), findsOneWidget);
+    await tester.enterText(
+        find.byType(TextFormField).first, 'ci@example.invalid');
+    await tester.enterText(find.byType(TextFormField).last, 'fixture-only');
+    await tester.ensureVisible(find.text('Zaloguj'));
+    await tester.tap(find.text('Zaloguj'));
+    await tester.pumpAndSettle();
+    expect(auth.logins, 1);
+    expect(result, same(_session));
+  });
+  testWidgets('navigation and account logout remain available', (tester) async {
+    final auth = _Auth();
+    addTearDown(auth.dispose);
+    var logouts = 0;
+    await tester.pumpWidget(MaterialApp(
+        theme: buildVedaTheme(),
+        home: DashboardScreen(
+            session: _session,
+            auth: auth,
+            onLogout: () async {
+              logouts++;
+            },
+            onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(NavigationDestination).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Aktywność'), findsWidgets);
+    await tester.tap(find.byType(NavigationDestination).at(2));
+    await tester.pumpAndSettle();
+    expect(find.text('Historia alarmów'), findsOneWidget);
+    await tester.tap(find.byType(NavigationDestination).last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Wyloguj się'), 300);
+    await tester.tap(find.text('Wyloguj się'));
+    await tester.pumpAndSettle();
+    expect(logouts, 1);
+  });
+}

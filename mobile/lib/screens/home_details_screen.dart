@@ -1104,7 +1104,7 @@ class _AlarmCard extends StatelessWidget {
     return VedaAlarmCard(
       alarm: alarm,
       sourceLabel: alarm.deviceId,
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+      onTap: acknowledging ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AlarmDetailsScreen(
           alarm: alarm,
           sourceLabel: alarm.deviceId,
