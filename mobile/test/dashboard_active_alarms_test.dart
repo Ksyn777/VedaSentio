@@ -42,6 +42,16 @@ class FakeAuth extends AuthService {
   final responses = <String, List<Alarm>>{};
   final failures = <String, ApiException>{};
   final reads = <String>[];
+  final acknowledgements = <int>[];
+
+  @override
+  Future<Alarm> acknowledgeAlarm({required String homeId, required int alarmId}) async {
+    acknowledgements.add(alarmId);
+    final old = responses[homeId]!.singleWhere((a) => a.id == alarmId);
+    final updated = alarm(alarmId, homeId, old.severity, 'acknowledged');
+    responses[homeId] = [updated];
+    return updated;
+  }
 
   @override
   Future<({List<Alarm> alarms, Map<String, String> deviceNames})>
@@ -150,6 +160,36 @@ void main() {
     await refresh(tester);
     expect(expired, 1);
     expect(find.byType(VedaAlarmCard), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('direct details acknowledge only for authorized role',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 1100);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final auth = FakeAuth()
+      ..responses['a'] = [alarm(1, 'a', 'critical', 'active')]
+      ..responses['b'] = [alarm(2, 'b', 'warning', 'active')];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(app(auth, session(1, [homeA, homeB])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Urządzenie offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Szczegóły alarmu'), findsOneWidget);
+    expect(find.text('Potwierdź alarm'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alarm SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Szczegóły alarmu'), findsOneWidget);
+    await tester.tap(find.text('Potwierdź alarm'));
+    await tester.pumpAndSettle();
+    expect(auth.acknowledgements, [1]);
+    expect(tester.widget<VedaAlarmCard>(
+      find.byKey(const ValueKey('dashboard-a-1')),
+    ).alarm.isAcknowledged, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 
