@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../config/app_config.dart';
 import '../models/alarm_notification_target.dart';
 import 'auth_service.dart';
 import 'push_token_registration_coordinator.dart';
@@ -179,6 +180,7 @@ class VedaSentioPushNotificationService {
     // A token from an earlier app start may still be active in PostgreSQL
     // even if this session never completed its initial registration.
     var tokenLookupFailed = false;
+    if (AppConfig.qaDisablePush) return true;
     if (_isSupportedMobilePlatform() || _currentTokenReader != null) {
       try {
         if (_currentTokenReader == null) {
@@ -219,7 +221,7 @@ class VedaSentioPushNotificationService {
   }
 
   bool _isSupportedMobilePlatform() {
-    if (kIsWeb) {
+    if (AppConfig.qaDisablePush || kIsWeb) {
       return false;
     }
 
