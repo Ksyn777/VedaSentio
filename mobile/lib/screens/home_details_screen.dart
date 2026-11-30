@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
+import '../widgets/veda_alarm_card.dart';
+import 'alarm_details_screen.dart';
 
 import '../models/alarm.dart';
 import '../models/device.dart';
@@ -339,15 +342,15 @@ class _HomeDetailsScreenState
     BuildContext context,
   ) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFFF8EF),
+      backgroundColor: VedaColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFFFF8EF),
+        backgroundColor: VedaColors.background,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         title: const Text(
           'VedaSentio',
           style: TextStyle(
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
         actions: [
@@ -474,8 +477,8 @@ class _HomeDetailsScreenState
         Text(
           widget.home.name,
           style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF3A2A24),
+                fontWeight: FontWeight.w600,
+                color: VedaColors.text,
               ),
         ),
         const SizedBox(
@@ -484,7 +487,7 @@ class _HomeDetailsScreenState
         Text(
           'Bezpieczeństwo i monitoring domu w jednym miejscu.',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF776A63),
+                color: VedaColors.secondary,
               ),
         ),
         const SizedBox(
@@ -764,20 +767,20 @@ class _SafetyStatusCard extends StatelessWidget {
     final Color tint;
     final IconData icon;
     if (hasAlarm) {
-      accent = const Color(0xFFAD302D);
-      tint = const Color(0xFFFBEDEA);
+      accent = VedaColors.criticalText;
+      tint = VedaColors.criticalSoft;
       icon = Icons.crisis_alert;
     } else if (unknown) {
-      accent = const Color(0xFF52636B);
-      tint = const Color(0xFFEDF0EF);
+      accent = VedaColors.secondary;
+      tint = VedaColors.primarySoft;
       icon = Icons.help_outline_rounded;
     } else if (hasWarning) {
-      accent = const Color(0xFF936C31);
-      tint = const Color(0xFFFBF0DA);
+      accent = VedaColors.warningText;
+      tint = VedaColors.warningSoft;
       icon = Icons.warning_amber_outlined;
     } else {
-      accent = const Color(0xFF165D55);
-      tint = const Color(0xFFE6F2EE);
+      accent = VedaColors.resolvedText;
+      tint = VedaColors.resolvedSoft;
       icon = Icons.verified_outlined;
     }
 
@@ -785,7 +788,7 @@ class _SafetyStatusCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFDFE3E0)),
+        border: Border.all(color: VedaColors.border),
       ),
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
       child: Column(
@@ -798,7 +801,7 @@ class _SafetyStatusCard extends StatelessWidget {
                 style: TextStyle(
                   color: accent,
                   fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: 1.1,
                 ),
               ),
@@ -816,7 +819,7 @@ class _SafetyStatusCard extends StatelessWidget {
                   style: TextStyle(
                     color: accent,
                     fontSize: 10,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -840,8 +843,8 @@ class _SafetyStatusCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: const Color(0xFF202D31),
-                    fontWeight: FontWeight.w700,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -850,13 +853,13 @@ class _SafetyStatusCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             message,
-            style: const TextStyle(color: Color(0xFF57666A), height: 1.4),
+            style: const TextStyle(color: VedaColors.secondary, height: 1.4),
           ),
           if (activeAlarmCount > 0) ...[
             const SizedBox(height: 12),
             Text(
               'Aktywne alarmy: $activeAlarmCount',
-              style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+              style: TextStyle(color: accent, fontWeight: FontWeight.w600),
             ),
           ],
         ],
@@ -891,7 +894,7 @@ class _LiveMonitoringCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -904,8 +907,8 @@ class _LiveMonitoringCard extends StatelessWidget {
                     : Icons.sync,
             size: 20,
             color: isStale || isInactive
-                ? const Color(0xFF52636B)
-                : const Color(0xFF165D55),
+                ? VedaColors.secondary
+                : VedaColors.resolvedText,
           ),
           const SizedBox(
             width: 10,
@@ -921,8 +924,8 @@ class _LiveMonitoringCard extends StatelessWidget {
                           ? 'Brak aktywnych czujników'
                           : 'Monitoring na żywo',
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF3A2A24),
+                    fontWeight: FontWeight.w600,
+                    color: VedaColors.text,
                   ),
                 ),
                 const SizedBox(
@@ -936,7 +939,7 @@ class _LiveMonitoringCard extends StatelessWidget {
                           : 'Odświeżanie co $refreshSeconds s • ostatnio $lastUpdatedLabel',
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF7B6D64),
+                    color: VedaColors.secondary,
                   ),
                 ),
               ],
@@ -971,7 +974,7 @@ class _HomeSummaryCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         boxShadow: const [
           BoxShadow(
             color: Color(0x12000000),
@@ -989,13 +992,13 @@ class _HomeSummaryCard extends StatelessWidget {
             width: 56,
             height: 56,
             decoration: const BoxDecoration(
-              color: Color(0xFFEAF2FF),
+              color: VedaColors.primarySoft,
               shape: BoxShape.circle,
             ),
             child: const Icon(
               Icons.home_outlined,
               size: 30,
-              color: Color(0xFF356C9E),
+              color: VedaColors.primary,
             ),
           ),
           const SizedBox(
@@ -1008,8 +1011,8 @@ class _HomeSummaryCard extends StatelessWidget {
                 Text(
                   homeName,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF3A2A24),
+                        fontWeight: FontWeight.w600,
+                        color: VedaColors.text,
                       ),
                 ),
                 const SizedBox(
@@ -1018,7 +1021,7 @@ class _HomeSummaryCard extends StatelessWidget {
                 Text(
                   'Rola: $role',
                   style: const TextStyle(
-                    color: Color(0xFF7B6D64),
+                    color: VedaColors.secondary,
                     fontSize: 12,
                   ),
                 ),
@@ -1033,8 +1036,8 @@ class _HomeSummaryCard extends StatelessWidget {
                           : Icons.wifi_off,
                       size: 17,
                       color: offlineDeviceCount == 0
-                          ? const Color(0xFF2F8F4E)
-                          : const Color(0xFFF28C28),
+                          ? VedaColors.resolvedText
+                          : VedaColors.warning,
                     ),
                     const SizedBox(
                       width: 6,
@@ -1044,8 +1047,8 @@ class _HomeSummaryCard extends StatelessWidget {
                         '$onlineCount z $deviceCount urządzeń online',
                         style: TextStyle(
                           color: offlineDeviceCount == 0
-                              ? const Color(0xFF2F8F4E)
-                              : const Color(0xFF9A5C13),
+                              ? VedaColors.resolvedText
+                              : VedaColors.warningText,
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
                         ),
@@ -1076,8 +1079,8 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       title,
       style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFF3A2A24),
+            fontWeight: FontWeight.w600,
+            color: VedaColors.text,
           ),
     );
   }
@@ -1097,283 +1100,52 @@ class _AlarmCard extends StatelessWidget {
   final VoidCallback onAcknowledge;
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
-    final isCritical = alarm.isCritical;
-    final accent = isCritical
-        ? const Color(0xFFD92D20)
-        : const Color(0xFFF28C28);
-    final softBackground = isCritical
-        ? const Color(0xFFFFF0EE)
-        : const Color(0xFFFFF5E8);
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: softBackground,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: accent.withValues(
-            alpha: 0.18,
-          ),
+  Widget build(BuildContext context) {
+    return VedaAlarmCard(
+      alarm: alarm,
+      sourceLabel: alarm.deviceId,
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => AlarmDetailsScreen(
+          alarm: alarm,
+          sourceLabel: alarm.deviceId,
+          onAcknowledge: canAcknowledge && !acknowledging ? onAcknowledge : null,
         ),
-      ),
-      child: Column(
+      )),
+      footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isCritical
-                      ? Icons.crisis_alert
-                      : Icons.warning_amber_outlined,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(
-                width: 12,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      alarm.typeLabel,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF3A2A24),
-                          ),
-                    ),
-                    const SizedBox(
-                      height: 3,
-                    ),
-                    Text(
-                      '${alarm.severityLabel} • ${alarm.deviceId}',
-                      style: TextStyle(
-                        color: accent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Text(
-                  alarm.statusLabel,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(
-            height: 16,
-          ),
-          _AlarmDetailRow(
-            icon: Icons.schedule_outlined,
-            text:
-                'Rozpoczęto: ${DateTimeFormatter.compact(alarm.startedAt)}',
-          ),
-          if (alarm.isAcknowledged) ...[
-            const SizedBox(
-              height: 7,
+          if (alarm.isAcknowledged)
+            Text(alarm.acknowledgedBy == null
+                ? 'Potwierdzony przez opiekuna'
+                : 'Potwierdzony przez opiekuna (ID ${alarm.acknowledgedBy})',
+                style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          if (canAcknowledge)
+            FilledButton.icon(
+              onPressed: acknowledging ? null : onAcknowledge,
+              icon: acknowledging
+                  ? const SizedBox.square(dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.done_all),
+              label: Text(acknowledging ? 'Potwierdzanie...' : 'Potwierdź alarm'),
             ),
-            _AlarmDetailRow(
-              icon: Icons.done_all,
-              text: alarm.acknowledgedBy == null
-                  ? 'Potwierdzony przez opiekuna'
-                  : 'Potwierdzony przez opiekuna (ID ${alarm.acknowledgedBy})',
-            ),
-          ],
-          if (canAcknowledge) ...[
-            const SizedBox(
-              height: 16,
-            ),
-            SizedBox(
-              height: 52,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: accent.withValues(
-                    alpha: 0.45,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                ),
-                onPressed: acknowledging
-                    ? null
-                    : onAcknowledge,
-                icon: acknowledging
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(
-                        Icons.done_all,
-                      ),
-                label: Text(
-                  acknowledging
-                      ? 'Potwierdzanie...'
-                      : 'Potwierdź alarm',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
-    );
-  }
-}
-
-class _AlarmDetailRow extends StatelessWidget {
-  const _AlarmDetailRow({
-    required this.icon,
-    required this.text,
-  });
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(
-    BuildContext context,
-  ) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(
-          icon,
-          size: 18,
-          color: const Color(0xFF7B6D64),
-        ),
-        const SizedBox(
-          width: 8,
-        ),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              color: Color(0xFF5C4F48),
-              height: 1.35,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
 
 class _AlarmHistoryCard extends StatelessWidget {
-  const _AlarmHistoryCard({
-    required this.alarm,
-  });
-
+  const _AlarmHistoryCard({required this.alarm});
   final Alarm alarm;
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
-    final iconColor = alarm.isCritical
-        ? const Color(0xFFD95A42)
-        : const Color(0xFF4D82B8);
-
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFFF0E7DF),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: iconColor.withValues(
-                alpha: 0.12,
-              ),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.history,
-              color: iconColor,
-            ),
-          ),
-          const SizedBox(
-            width: 12,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  alarm.typeLabel,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF3A2A24),
-                  ),
-                ),
-                const SizedBox(
-                  height: 4,
-                ),
-                Text(
-                  '${alarm.severityLabel} • ${alarm.statusLabel}',
-                  style: const TextStyle(
-                    color: Color(0xFF7B6D64),
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(
-                  height: 3,
-                ),
-                Text(
-                  '${DateTimeFormatter.compact(alarm.startedAt)}'
-                  '${alarm.resolvedAt == null ? '' : ' → ${DateTimeFormatter.compact(alarm.resolvedAt!)}'}',
-                  style: const TextStyle(
-                    color: Color(0xFF7B6D64),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            Icons.chevron_right,
-            color: Color(0xFFA99B92),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) {
+    return VedaAlarmCard(
+      alarm: alarm,
+      sourceLabel: alarm.deviceId,
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => AlarmDetailsScreen(alarm: alarm, sourceLabel: alarm.deviceId),
+      )),
     );
   }
 }
@@ -1402,10 +1174,10 @@ class _DeviceCard extends StatelessWidget {
     BuildContext context,
   ) {
     final statusColor = !isActive
-        ? const Color(0xFF8A817C)
+        ? VedaColors.secondary
         : isOnline
-            ? const Color(0xFF2F8F4E)
-            : const Color(0xFFF28C28);
+            ? VedaColors.resolvedText
+            : VedaColors.warning;
 
     return Container(
       padding: const EdgeInsets.all(15),
@@ -1413,7 +1185,7 @@ class _DeviceCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -1422,12 +1194,12 @@ class _DeviceCard extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: const BoxDecoration(
-              color: Color(0xFFF4EEE8),
+              color: VedaColors.primarySoft,
               shape: BoxShape.circle,
             ),
             child: Icon(
               icon,
-              color: const Color(0xFF6D5D54),
+              color: VedaColors.secondary,
             ),
           ),
           const SizedBox(
@@ -1440,8 +1212,8 @@ class _DeviceCard extends StatelessWidget {
                 Text(
                   name,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF3A2A24),
+                    fontWeight: FontWeight.w600,
+                    color: VedaColors.text,
                   ),
                 ),
                 const SizedBox(
@@ -1461,7 +1233,7 @@ class _DeviceCard extends StatelessWidget {
                 Text(
                   '$deviceId • $lastSeenText',
                   style: const TextStyle(
-                    color: Color(0xFF8A7D75),
+                    color: VedaColors.secondary,
                     fontSize: 11,
                   ),
                 ),
@@ -1505,7 +1277,7 @@ class _EventCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -1514,12 +1286,12 @@ class _EventCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: const BoxDecoration(
-              color: Color(0xFFEAF2FF),
+              color: VedaColors.primarySoft,
               shape: BoxShape.circle,
             ),
             child: Icon(
               icon,
-              color: const Color(0xFF356C9E),
+              color: VedaColors.primary,
             ),
           ),
           const SizedBox(
@@ -1532,8 +1304,8 @@ class _EventCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF3A2A24),
+                    fontWeight: FontWeight.w600,
+                    color: VedaColors.text,
                   ),
                 ),
                 const SizedBox(
@@ -1543,7 +1315,7 @@ class _EventCard extends StatelessWidget {
                   '$deviceId • $receivedAt'
                   '${value.isEmpty ? '' : ' • $value'}',
                   style: const TextStyle(
-                    color: Color(0xFF7B6D64),
+                    color: VedaColors.secondary,
                     fontSize: 12,
                   ),
                 ),
@@ -1577,7 +1349,7 @@ class _SimpleInfoCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -1586,12 +1358,12 @@ class _SimpleInfoCard extends StatelessWidget {
             width: 44,
             height: 44,
             decoration: const BoxDecoration(
-              color: Color(0xFFF4EEE8),
+              color: VedaColors.primarySoft,
               shape: BoxShape.circle,
             ),
             child: Icon(
               icon,
-              color: const Color(0xFF6D5D54),
+              color: VedaColors.secondary,
             ),
           ),
           const SizedBox(
@@ -1604,8 +1376,8 @@ class _SimpleInfoCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF3A2A24),
+                    fontWeight: FontWeight.w600,
+                    color: VedaColors.text,
                   ),
                 ),
                 const SizedBox(
@@ -1614,7 +1386,7 @@ class _SimpleInfoCard extends StatelessWidget {
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    color: Color(0xFF7B6D64),
+                    color: VedaColors.secondary,
                     fontSize: 12,
                     height: 1.35,
                   ),
@@ -1642,14 +1414,14 @@ class _InlineError extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFECEA),
+        color: VedaColors.criticalSoft,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Row(
         children: [
           const Icon(
             Icons.error_outline,
-            color: Color(0xFFD92D20),
+            color: VedaColors.critical,
           ),
           const SizedBox(
             width: 10,
@@ -1658,7 +1430,7 @@ class _InlineError extends StatelessWidget {
             child: Text(
               message,
               style: const TextStyle(
-                color: Color(0xFF8D211A),
+                color: VedaColors.criticalText,
               ),
             ),
           ),
