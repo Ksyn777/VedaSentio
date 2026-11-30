@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
 
 import '../models/session_data.dart';
+import '../widgets/veda_brand.dart';
 import '../services/api_exception.dart';
 import '../services/auth_service.dart';
 
@@ -101,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFFF8EF),
+      backgroundColor: VedaColors.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -116,60 +118,27 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 76,
-                    height: 76,
-                    margin: const EdgeInsets.only(
-                      bottom: 20,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFB85C3B),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.health_and_safety_outlined,
-                      color: Colors.white,
-                      size: 40,
-                    ),
-                  ),
+                  const VedaBrand(),
+                  const SizedBox(height: 40),
+                  const Text('Witaj ponownie',
+                      style:
+                          TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
                   const Text(
-                    'VedaSentio',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xFF3A2A24),
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(
-                    height: 8,
-                  ),
-                  const Text(
-                    'Bezpieczeństwo bliskich w jednym miejscu',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xFF776A63),
-                      fontSize: 15,
-                    ),
-                  ),
+                      'Sprawdź stan domu, urządzenia i alarmy w jednym miejscu.',
+                      style:
+                          TextStyle(color: VedaColors.secondary, height: 1.4)),
                   const SizedBox(
                     height: 34,
                   ),
                   Container(
-                    padding: const EdgeInsets.all(22),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(28),
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
                       border: Border.all(
-                        color: const Color(0xFFF0E7DF),
+                        color: Colors.transparent,
                       ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 10),
-                        ),
-                      ],
                     ),
                     child: Form(
                       key: _form,
@@ -177,11 +146,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Text(
-                            'Zaloguj się',
+                            'Zaloguj się na panel opiekuna',
                             style: TextStyle(
-                              color: Color(0xFF3A2A24),
+                              color: VedaColors.text,
                               fontSize: 22,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(
@@ -190,7 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const Text(
                             'Uzyskaj dostęp do swoich gospodarstw i alarmów.',
                             style: TextStyle(
-                              color: Color(0xFF81746C),
+                              color: VedaColors.secondary,
                               height: 1.35,
                             ),
                           ),
@@ -207,21 +176,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Icons.mail_outline,
                               ),
                               filled: true,
-                              fillColor: const Color(0xFFF9F4EE),
+                              fillColor: VedaColors.surface,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide.none,
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: const BorderSide(
-                                  color: Color(0xFFEDE2D8),
+                                  color: VedaColors.border,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: const BorderSide(
-                                  color: Color(0xFFB85C3B),
+                                  color: VedaColors.primary,
                                   width: 1.5,
                                 ),
                               ),
@@ -266,21 +235,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               filled: true,
-                              fillColor: const Color(0xFFF9F4EE),
+                              fillColor: VedaColors.surface,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide.none,
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: const BorderSide(
-                                  color: Color(0xFFEDE2D8),
+                                  color: VedaColors.border,
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(14),
                                 borderSide: const BorderSide(
-                                  color: Color(0xFFB85C3B),
+                                  color: VedaColors.primary,
                                   width: 1.5,
                                 ),
                               ),
@@ -300,7 +269,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             Container(
                               padding: const EdgeInsets.all(13),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFFF0EE),
+                                color: VedaColors.criticalSoft,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Row(
@@ -308,7 +277,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 children: [
                                   const Icon(
                                     Icons.error_outline,
-                                    color: Color(0xFFD92D20),
+                                    color: VedaColors.critical,
                                     size: 20,
                                   ),
                                   const SizedBox(
@@ -318,7 +287,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     child: Text(
                                       _error!,
                                       style: const TextStyle(
-                                        color: Color(0xFF9F241B),
+                                        color: VedaColors.criticalText,
                                       ),
                                     ),
                                   ),
@@ -333,11 +302,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             height: 54,
                             child: FilledButton(
                               style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFB85C3B),
+                                backgroundColor: VedaColors.primary,
                                 foregroundColor: Colors.white,
-                                disabledBackgroundColor: const Color(0xFFD5B0A2),
+                                disabledBackgroundColor: VedaColors.border,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                               onPressed: _busy ? null : _submit,
@@ -353,7 +322,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       'Zaloguj',
                                       style: TextStyle(
                                         fontSize: 16,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                             ),
@@ -371,17 +340,17 @@ class _LoginScreenState extends State<LoginScreen> {
                       Icon(
                         Icons.shield_outlined,
                         size: 18,
-                        color: Color(0xFF81746C),
+                        color: VedaColors.secondary,
                       ),
                       SizedBox(
                         width: 7,
                       ),
                       Flexible(
                         child: Text(
-                          'Bezpieczna sesja i szyfrowane dane logowania',
+                          'Dostęp tylko do przypisanych domów.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Color(0xFF81746C),
+                            color: VedaColors.secondary,
                             fontSize: 12,
                           ),
                         ),

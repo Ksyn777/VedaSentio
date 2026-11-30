@@ -290,6 +290,7 @@ void main() {
     await tester.tap(find.text('Potwierdzanie...'));
     await tester.pump();
     expect(auth.writes, 1);
+    expect(find.text('Szczegóły alarmu'), findsNothing);
 
     completer.complete(_acknowledged);
     await tester.pumpAndSettle();

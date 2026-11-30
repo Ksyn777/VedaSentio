@@ -36,7 +36,7 @@ void main() {
     expect(find.text('Przycisk SOS'), findsOneWidget);
     expect(find.text('sos_ci'), findsOneWidget);
     expect(find.text('Krytyczny'), findsOneWidget);
-    expect(find.text('Aktywny'), findsOneWidget);
+    expect(find.text('Aktywny'), findsNWidgets(2));
     expect(find.text('Rozpoczęto'), findsOneWidget);
     expect(find.text('Potwierdzono'), findsNothing);
   });
@@ -50,7 +50,7 @@ void main() {
       ),
     ));
 
-    expect(find.text('Potwierdzony'), findsOneWidget);
+    expect(find.text('Potwierdzony'), findsNWidgets(2));
     await tester.scrollUntilVisible(
       find.text('Potwierdzono'),
       170,
@@ -69,7 +69,7 @@ void main() {
       ),
     ));
 
-    expect(find.text('Zakończony'), findsOneWidget);
+    expect(find.text('Zakończony'), findsNWidgets(2));
     await tester.scrollUntilVisible(
       find.text('Sposób zakończenia'),
       170,

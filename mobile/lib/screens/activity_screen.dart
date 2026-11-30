@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
 
 import '../models/sensor_event.dart';
 import '../models/session_data.dart';
@@ -11,12 +12,14 @@ class ActivityScreen extends StatefulWidget {
     required this.session,
     required this.auth,
     required this.onSessionExpired,
+    this.isActive = true,
     super.key,
   });
 
   final SessionData session;
   final AuthService auth;
   final Future<void> Function() onSessionExpired;
+  final bool isActive;
 
   @override
   State<ActivityScreen> createState() => _ActivityScreenState();
@@ -33,7 +36,19 @@ class _ActivityScreenState extends State<ActivityScreen> {
   @override
   void initState() {
     super.initState();
-    _loadActivity();
+    if (widget.isActive) {
+      _loadActivity();
+    } else {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ActivityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      _loadActivity();
+    }
   }
 
   Future<void> _loadActivity() async {
@@ -243,22 +258,22 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
   Color _eventColor(SensorEvent event) {
     if (event.eventType == 'flood_detected') {
-      return const Color(0xFFF28C28);
+      return VedaColors.warning;
     }
 
     if (event.eventType == 'sos_pressed' ||
         event.eventType == 'smoke_detected' ||
         event.eventType == 'gas_detected' ||
         event.eventType == 'co_detected') {
-      return const Color(0xFFD92D20);
+      return VedaColors.critical;
     }
 
     if (event.eventType == 'door_opened' ||
         event.eventType == 'door_closed') {
-      return const Color(0xFF356C9E);
+      return VedaColors.primary;
     }
 
-    return const Color(0xFF2F8F4E);
+    return VedaColors.resolvedText;
   }
 
   String _eventSourceLabel(SensorEvent event) {
@@ -375,9 +390,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
             child: Text(
               group,
               style: const TextStyle(
-                color: Color(0xFF5C4F48),
+                color: VedaColors.text,
                 fontSize: 14,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
@@ -428,9 +443,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
         const Text(
           'Filtruj po dacie',
           style: TextStyle(
-            color: Color(0xFF5C4F48),
+            color: VedaColors.text,
             fontSize: 14,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(height: 10),
@@ -442,22 +457,22 @@ class _ActivityScreenState extends State<ActivityScreen> {
               selected: todaySelected,
               onSelected: (_) => _selectToday(),
               label: const Text('Dzisiaj'),
-              selectedColor: const Color(0xFFFFE1D2),
-              checkmarkColor: const Color(0xFFB85C3B),
+              selectedColor: VedaColors.primarySoft,
+              checkmarkColor: VedaColors.primary,
               backgroundColor: Colors.white,
               side: const BorderSide(
-                color: Color(0xFFE9DDD1),
+                color: VedaColors.border,
               ),
             ),
             FilterChip(
               selected: yesterdaySelected,
               onSelected: (_) => _selectYesterday(),
               label: const Text('Wczoraj'),
-              selectedColor: const Color(0xFFFFE1D2),
-              checkmarkColor: const Color(0xFFB85C3B),
+              selectedColor: VedaColors.primarySoft,
+              checkmarkColor: VedaColors.primary,
               backgroundColor: Colors.white,
               side: const BorderSide(
-                color: Color(0xFFE9DDD1),
+                color: VedaColors.border,
               ),
             ),
             FilterChip(
@@ -472,11 +487,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     ? _dateLabel(_selectedDate!)
                     : 'Wybierz datę',
               ),
-              selectedColor: const Color(0xFFFFE1D2),
-              checkmarkColor: const Color(0xFFB85C3B),
+              selectedColor: VedaColors.primarySoft,
+              checkmarkColor: VedaColors.primary,
               backgroundColor: Colors.white,
               side: const BorderSide(
-                color: Color(0xFFE9DDD1),
+                color: VedaColors.border,
               ),
             ),
             if (_selectedDate != null)
@@ -487,9 +502,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   size: 18,
                 ),
                 label: const Text('Wszystkie'),
-                backgroundColor: const Color(0xFFF6EFE8),
+                backgroundColor: VedaColors.primarySoft,
                 side: const BorderSide(
-                  color: Color(0xFFE9DDD1),
+                  color: VedaColors.border,
                 ),
               ),
           ],
@@ -515,11 +530,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
             selected: _selectedHomeIndex == index,
             onSelected: (_) => _selectHome(index),
             label: Text(home.name),
-            selectedColor: const Color(0xFFFFE1D2),
-            checkmarkColor: const Color(0xFFB85C3B),
+            selectedColor: VedaColors.primarySoft,
+            checkmarkColor: VedaColors.primary,
             backgroundColor: Colors.white,
             side: const BorderSide(
-              color: Color(0xFFE9DDD1),
+              color: VedaColors.border,
             ),
           );
         },
@@ -538,18 +553,29 @@ class _ActivityScreenState extends State<ActivityScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
           children: [
-            Text(
-              'Aktywność',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: const Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Aktywność',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                          color: VedaColors.text,
+                          fontWeight: FontWeight.w600,
+                        ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Odśwież teraz',
+                  onPressed: _loading ? null : _loadActivity,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             const Text(
               'Zdarzenia z czujników, które pomagają zrozumieć codzienną rutynę.',
               style: TextStyle(
-                color: Color(0xFF776A63),
+                color: VedaColors.secondary,
                 height: 1.35,
               ),
             ),
@@ -561,9 +587,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
               Text(
                 widget.session.homes[_selectedHomeIndex].name,
                 style: const TextStyle(
-                  color: Color(0xFF3A2A24),
+                  color: VedaColors.text,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const SizedBox(height: 4),
@@ -574,7 +600,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                         ? 'Ostatnie zdarzenia: ${_events.length}'
                         : 'Zdarzenia: ${visibleEvents.length} • ${_dateLabel(_selectedDate!)}',
                 style: const TextStyle(
-                  color: Color(0xFF81746C),
+                  color: VedaColors.secondary,
                 ),
               ),
               const SizedBox(height: 14),
@@ -648,7 +674,7 @@ class _ActivityCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
@@ -674,15 +700,15 @@ class _ActivityCard extends StatelessWidget {
                 Text(
                   event.displayType,
                   style: const TextStyle(
-                    color: Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   sourceLabel,
                   style: const TextStyle(
-                    color: Color(0xFF81746C),
+                    color: VedaColors.secondary,
                     fontSize: 12,
                   ),
                 ),
@@ -690,7 +716,7 @@ class _ActivityCard extends StatelessWidget {
                 Text(
                   DateTimeFormatter.compact(event.receivedAt),
                   style: const TextStyle(
-                    color: Color(0xFF9A8D85),
+                    color: VedaColors.secondary,
                     fontSize: 12,
                   ),
                 ),
@@ -712,7 +738,7 @@ class _ActivityCard extends StatelessWidget {
                 style: TextStyle(
                   color: accent,
                   fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
@@ -741,14 +767,14 @@ class _MessageCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: const Color(0xFFF0E7DF),
+          color: VedaColors.border,
         ),
       ),
       child: Row(
         children: [
           Icon(
             icon,
-            color: const Color(0xFFB85C3B),
+            color: VedaColors.primary,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -758,15 +784,15 @@ class _MessageCard extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    color: Color(0xFF3A2A24),
-                    fontWeight: FontWeight.w800,
+                    color: VedaColors.text,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    color: Color(0xFF776A63),
+                    color: VedaColors.secondary,
                     height: 1.3,
                   ),
                 ),
