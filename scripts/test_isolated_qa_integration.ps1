@@ -61,10 +61,10 @@ try {
         $headers=$authHeaders.Clone()
         if ($Key) { $headers['Idempotency-Key']=$Key }
         if ($Revision -gt 0) { $headers['If-Match']='"'+$Revision+'"' }
-        $args=@{Method=$Method;Uri="$env:VEDASENTIO_API_BASE_URL$Path";Headers=$headers;
+        $requestArgs=@{Method=$Method;Uri="$env:VEDASENTIO_API_BASE_URL$Path";Headers=$headers;
             MaximumRedirection=0;TimeoutSec=10;SkipHttpErrorCheck=$true;StatusCodeVariable='status'}
-        if ($null -ne $Body) { $args.Body=($Body|ConvertTo-Json -Compress); $args.ContentType='application/json' }
-        $result=Invoke-RestMethod @args
+        if ($null -ne $Body) { $requestArgs.Body=($Body|ConvertTo-Json -Compress); $requestArgs.ContentType='application/json' }
+        $result=Invoke-RestMethod @requestArgs
         if ($status -ne $Expected) { throw "Registry QA: expected HTTP $Expected, got $status ($Method)." }
         return $result
     }
