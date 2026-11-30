@@ -6,6 +6,8 @@ on:
       - ".github/workflows/api-access-regression.yml"
       - "backend/tools/api_access_server_test.cpp"
       - "backend/src/api/**"
+      - "backend/src/database/**"
+      - "scripts/test_iot_registry_http.py"
       - "backend/src/auth/**"
       - "backend/src/users/**"
       - "scripts/test_api_access_http.py"
