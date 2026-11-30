@@ -1111,7 +1111,8 @@ class _AlarmCard extends StatelessWidget {
           onAcknowledge: canAcknowledge && !acknowledging ? onAcknowledge : null,
         ),
       )),
-      footer: Column(
+      footer: alarm.isAcknowledged || canAcknowledge
+          ? Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (alarm.isAcknowledged)
@@ -1129,7 +1130,8 @@ class _AlarmCard extends StatelessWidget {
               label: Text(acknowledging ? 'Potwierdzanie...' : 'Potwierdź alarm'),
             ),
         ],
-      ),
+      )
+          : null,
     );
   }
 }

@@ -137,6 +137,30 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('disabled footer never opens alarm details', (tester) async {
+    var opens = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: buildVedaTheme(),
+      home: Scaffold(
+        body: VedaAlarmCard(
+          alarm: _alarm('active'),
+          onTap: () => opens++,
+          footer: const FilledButton(
+            onPressed: null,
+            child: Text('Potwierdzanie...'),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Potwierdzanie...'));
+    await tester.pump();
+    expect(opens, 0);
+    await tester.tap(find.text('Alarm SOS'));
+    await tester.pump();
+    expect(opens, 1);
+  });
+
   test('acknowledged warning remains orange; only resolved turns green', () {
     expect(
         AlarmPalette.forAlarm(_alarm('acknowledged', severity: 'warning'))
@@ -193,15 +217,16 @@ void main() {
               home: RepaintBoundary(key: key, child: entry.value)));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: entry.key);
-          if (width == 390 && scale == 1)
+          if (width == 390 && scale == 1) {
             await _capture(tester, key, entry.key);
+          }
           final scroll = find.byType(Scrollable).hitTestable();
           if (scroll.evaluate().isNotEmpty) {
             for (var i = 0; i < 6; i++) {
               await tester.drag(scroll.first, const Offset(0, -500));
               await tester.pumpAndSettle();
               expect(tester.takeException(), isNull,
-                  reason: entry.key + ' scrolled');
+                  reason: '${entry.key} scrolled');
             }
           }
           await tester.pumpWidget(const SizedBox());
