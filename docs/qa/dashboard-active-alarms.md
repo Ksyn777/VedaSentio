@@ -1,6 +1,6 @@
 # Odbiór #86 — aktywne alarmy na pulpicie
-Baza PR #70 (1987ca5). Bez zmian backendu, MQTT, PostgreSQL ani konfiguracji runnera.
-Pulpit korzysta z istniejącego /api/homes/{homeId}/alarms?active=true oraz /devices dla domów z alarmami. Nie czyta ograniczonej historii. Odczyt co 15 s na widocznym pulpicie, bez nakładających się odczytów w tej samej sesji; ręczny refresh, powrót z zakładki/monitoringu/szczegółów, wznowienie aplikacji. 15 s jest propozycją kompromisu pomiędzy obciążeniem a opóźnieniem, nie gwarancją doręczenia. Alarmy nieaktualne są oznaczone, 403/404 usuwa dane danego domu, 401 kończy sesję. Identyfikator urządzenia zastępuje nazwę tylko gdy jej nie udało się pobrać. Kliknięcie otwiera istniejące szczegóły, owner/caregiver może potwierdzić, viewer nie. Potwierdzenie nie kończy zagrożenia.
+Baza PR #70 (1987ca5). Backend: wyłącznie kompatybilny opcjonalny kursor alarmów; bez zmian MQTT, schematu PostgreSQL ani konfiguracji runnera.
+Pulpit korzysta z istniejącego /api/homes/{homeId}/alarms?active=true oraz /devices dla domów z alarmami. Nie czyta ograniczonej historii. Pierwszy odczyt limit=500; po nasyceniu odczyt rosnąco po ID (`after_id=0`, potem ostatnie ID), do 20 stron po 500 na cykl. Stary backend dla małych odpowiedzi pozostaje kompatybilny, lecz brak przesuwania kursora albo niepełne strony oznaczają niepełne dane; znane zagrożenia nie są usuwane. Każda strona nadal wymaga uprawnienia do domu. Stronicowanie nie jest atomowym snapshotem bazy; nowe/rozwiązane alarmy są korygowane kolejnym odczytem. Odczyt co 15 s na widocznym pulpicie, bez nakładających się odczytów w tej samej sesji; ręczny refresh, powrót z zakładki/monitoringu/szczegółów, wznowienie aplikacji. 15 s jest propozycją kompromisu pomiędzy obciążeniem a opóźnieniem, nie gwarancją doręczenia. Alarmy nieaktualne są oznaczone, 403/404 usuwa dane danego domu, 401 kończy sesję. Identyfikator urządzenia zastępuje nazwę tylko gdy jej nie udało się pobrać. Kliknięcie otwiera istniejące szczegóły, owner/caregiver może potwierdzić, viewer nie. Potwierdzenie nie kończy zagrożenia.
 
 ## Windows PowerShell 7
 Po zakończeniu poprzedniego QA zamknij aplikację. Z istniejącego worktree:
@@ -11,7 +11,7 @@ git worktree add --detach "$HOME\vs86-qa" origin/feat/86-dashboard-active-alarms
 cd "$HOME\vs86-qa\mobile"
 flutter pub get
 flutter analyze
-flutter test test/dashboard_active_alarms_test.dart
+flutter test test/dashboard_active_alarms_test.dart test/dashboard_alarm_pagination_test.dart
 flutter test
 cd ..
 $backend = "$HOME\.codex\worktrees\isolated-software-demo\VedaSentio-Git\backend\build\Debug\vedasentio_backend.exe"
@@ -37,4 +37,4 @@ Sprawdź zniknięcie SOS z pulpitu, zachowaną historię, odświeżenie i wylogo
 Nie uruchamiaj równolegle testów RentPark mogących zmieniać inwentarz Dockera. Nie wyłączaj kontroli bezpieczeństwa.
 
 ## Granice
-Nowe testy widgetowe i istniejąca regresja UI są zapisane w repo, nie stanowią dowodu E2E. Native smoke sprawdza prawdziwe usługi, nie widoczność widgetów. Ręczny odbiór #86 i test na dwóch prawdziwych gospodarstwach nadal PENDING. Flutter SDK niedostępne w środowisku autora zmian; wyniki CI i lokalne do odnotowania oddzielnie. Sprawdzić ograniczenia/paginację istniejącego endpointu active=true podczas przeglądu backendu; nie deklarować nieograniczonej liczby alarmów bez weryfikacji. Telefonia/FCM #87/#82 i fizyczne ESP32 NOT RUN.
+Nowe testy widgetowe i istniejąca regresja UI są zapisane w repo, nie stanowią dowodu E2E. Native smoke sprawdza prawdziwe usługi, nie widoczność widgetów. Ręczny odbiór #86 i test na dwóch prawdziwych gospodarstwach nadal PENDING. Flutter SDK niedostępne w środowisku autora zmian; wyniki CI i lokalne do odnotowania oddzielnie. Limit dotychczasowego API: 100 domyślnie, maks. 500. Dodano kursor i testy mock 501 alarmów oraz regresję PostgreSQL. Przy przekroczeniu budżetu stron UI jawnie sygnalizuje niepełne dane. Pełny odbiór stronicowania wymaga builda backendu z #88, nie starego exe #62; dotychczasowy exe nadaje się wyłącznie do podstawowego małego scenariusza UI. Telefonia/FCM #87/#82 i fizyczne ESP32 NOT RUN.
