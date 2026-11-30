@@ -650,6 +650,33 @@ int main()
             throw std::runtime_error("Resolved device_offline alarm was not preserved in history.");
         }
 
+        // Verify bounded keyset pagination against real PostgreSQL, including
+        // exhaustion and stable ordering, without changing history semantics.
+        const auto first_page = alarms.get_alarms(home_id, false, 1, 0);
+        if (first_page.size() != 1)
+            throw std::runtime_error("Missing first alarm page.");
+        const auto second_page =
+            alarms.get_alarms(home_id, false, 1, first_page.front().id);
+        if (second_page.size() != 1 ||
+            second_page.front().id <= first_page.front().id)
+            throw std::runtime_error("Alarm cursor did not advance.");
+        const auto offline_a = alarms.open_device_offline_alarm(home_id, door_device_id);
+        const auto offline_b = alarms.open_device_offline_alarm(home_id, sos_device_id);
+        if (!offline_a || !offline_b)
+            throw std::runtime_error("Could not create pagination fixtures.");
+        const auto active_page = alarms.get_alarms(home_id, true, 1, 0);
+        if (active_page.size() != 1 || active_page.front().id != offline_a->id)
+            throw std::runtime_error("Active cursor did not filter history.");
+        const auto active_next =
+            alarms.get_alarms(home_id, true, 1, active_page.front().id);
+        if (active_next.size() != 1 || active_next.front().id != offline_b->id)
+            throw std::runtime_error("Missing second active alarm.");
+        if (!alarms.get_alarms(home_id, true, 1, offline_b->id).empty())
+            throw std::runtime_error("Active cursor did not exhaust.");
+        if (!alarms.get_alarms(home_id + "_foreign", true, 1, 0).empty())
+            throw std::runtime_error("Alarm cursor leaked another home.");
+        std::cout << "[ALARM-TEST] Cursor pagination OK.\n";
+
         std::cout << "[ALARM-TEST] Device offline alarm cycle OK.\n";
         std::cout << "[ALARM-TEST] ALL ALARM FLOW TESTS OK.\n";
 

@@ -1094,12 +1094,27 @@ void ApiServer::start(
                     limit = *parsed;
                 }
 
+                std::optional<long long> after_id;
+                if (request.has_param("after_id"))
+                {
+                    const auto value = request.get_param_value("after_id");
+                    after_id = value == "0"
+                        ? std::optional<long long>{0}
+                        : parse_positive_decimal(value);
+                    if (!after_id.has_value())
+                    {
+                        send_json(response, {{"error", "Invalid after_id parameter."}}, 400);
+                        return;
+                    }
+                }
+
                 nlohmann::json body = nlohmann::json::array();
 
                 for (const auto& alarm : alarms_.get_alarms(
                          home_id,
                          active_only,
-                         limit
+                         limit,
+                         after_id
                      ))
                 {
                     body.push_back(alarm_to_json(alarm));

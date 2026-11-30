@@ -507,7 +507,8 @@ bool AlarmRepository::resolve_device_offline_alarm(
 std::vector<Alarm> AlarmRepository::get_alarms(
     const std::string& home_id,
     bool active_only,
-    int limit
+    int limit,
+    std::optional<long long> after_id
 ) const
 {
     limit =
@@ -535,16 +536,13 @@ std::vector<Alarm> AlarmRepository::get_alarms(
         alarm_select_columns() +
         " FROM alarms WHERE home_id = $1 " +
         where_status +
-        " ORDER BY started_at DESC LIMIT $2";
+        (after_id.has_value()
+            ? " AND id > $3 ORDER BY id ASC LIMIT $2"
+            : " ORDER BY started_at DESC, id DESC LIMIT $2");
 
-    const pqxx::result result =
-        transaction.exec(
-            sql,
-            pqxx::params{
-                home_id,
-                limit
-            }
-        );
+    const pqxx::result result = after_id.has_value()
+        ? transaction.exec(sql, pqxx::params{home_id, limit, *after_id})
+        : transaction.exec(sql, pqxx::params{home_id, limit});
 
     std::vector<Alarm> alarms;
     alarms.reserve(
