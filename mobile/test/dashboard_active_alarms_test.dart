@@ -195,6 +195,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('incomplete page preserves known hazards until complete refresh',
+      (tester) async {
+    final auth = FakeAuth()
+      ..responses['a'] = [alarm(1, 'a', 'critical', 'active')];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(app(auth, session(1, [homeA])));
+    await tester.pumpAndSettle();
+    auth.responses['a'] = [];
+    auth.complete = false;
+    await refresh(tester);
+    expect(find.byKey(const ValueKey('dashboard-a-1')), findsOneWidget);
+    expect(find.textContaining('Stan bezpieczeństwa jest nieznany'),
+        findsOneWidget);
+    auth.complete = true;
+    await refresh(tester);
+    expect(find.byKey(const ValueKey('dashboard-a-1')), findsNothing);
+    expect(find.text('Brak aktywnych alarmów'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('periodic refresh and account replacement clear old hazards',
       (tester) async {
     final auth = FakeAuth()
