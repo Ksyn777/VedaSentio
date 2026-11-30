@@ -32,7 +32,7 @@ cleanup() {
     psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
       -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" \
       -v ON_ERROR_STOP=1 -c \
-      'TRUNCATE TABLE mobile_push_tokens, alarms, sensor_events, user_homes, devices, homes, users RESTART IDENTITY CASCADE;' \
+      'TRUNCATE TABLE iot_registry_requests, iot_registry_audit, mobile_push_tokens, alarms, sensor_events, user_homes, devices, homes, users RESTART IDENTITY CASCADE;' \
       >/dev/null 2>&1 || true
     rm -rf -- "$workdir"
     exit "$code"
@@ -52,6 +52,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread \
     backend/tools/push_token_logout_api_test.cpp \
     backend/src/api/ApiServer.cpp \
     backend/src/database/Database.cpp \
+    backend/src/database/IoTRegistry.cpp \
     backend/src/alarms/AlarmRepository.cpp \
     backend/src/users/UserRepository.cpp \
     backend/src/auth/JwtService.cpp \

@@ -677,6 +677,45 @@ int main()
             throw std::runtime_error("Alarm cursor leaked another home.");
         std::cout << "[ALARM-TEST] Cursor pagination OK.\n";
 
+        // A pending device and a retired device cannot ingest events or
+        // change last_seen; retiring must not manufacture a sensor recovery.
+        {
+            pqxx::connection conn(conninfo);
+            pqxx::work tx(conn);
+            tx.exec("INSERT INTO devices(home_id,id,device_type,name,is_active,lifecycle) "
+                    "VALUES($1,'pending_test','door_contact','Pending test',false,'pending')",
+                    pqxx::params{home_id});
+            tx.exec("UPDATE devices SET is_active=false,lifecycle='retired' WHERE home_id=$1 AND id=$2",
+                    pqxx::params{home_id,door_device_id});
+            tx.commit();
+        }
+        for (const auto& device : {std::string("pending_test"),door_device_id})
+        {
+            bool rejected=false;
+            try { database.validate_device(home_id,device); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive device validated.");
+            rejected=false;
+            try { database.update_device_last_seen(home_id,device); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive last_seen was updated.");
+            auto blocked=door_opened;
+            blocked.device_id=device;
+            blocked.topic="vedasentio/"+home_id+"/"+device+"/event";
+            rejected=false;
+            try { database.save_event(blocked); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive event was stored.");
+        }
+        if (alarms.resolve_device_offline_alarm(home_id,door_device_id))
+            throw std::runtime_error("Retired device falsely recovered.");
+        if (alarms.open_device_offline_alarm(home_id,"pending_test"))
+            throw std::runtime_error("Pending device falsely generated offline alarm.");
+        const auto remaining=alarms.get_alarms(home_id,true,10);
+        if (remaining.size()!=2)
+            throw std::runtime_error("Retirement changed unresolved alarms.");
+        std::cout << "[ALARM-TEST] Pending/retired ingest and alarm guards OK.\n";
+
         std::cout << "[ALARM-TEST] Device offline alarm cycle OK.\n";
         std::cout << "[ALARM-TEST] ALL ALARM FLOW TESTS OK.\n";
 

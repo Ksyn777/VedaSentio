@@ -11,4 +11,14 @@ struct Device {
     std::string last_seen_at;
     bool is_online;
     std::string created_at;
+    std::string room;
+    std::string lifecycle;
+    std::string connection;
+    std::string firmware_version;
+    std::string test_status;
+    std::string test_provenance;
+    std::string updated_at;
+    bool legacy = true;
+    bool revocation_pending = false;
+    long long revision = 1;
 };

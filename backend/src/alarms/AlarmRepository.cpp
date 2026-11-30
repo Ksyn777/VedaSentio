@@ -391,6 +391,13 @@ std::optional<Alarm> AlarmRepository::open_device_offline_alarm(
         connection
     );
 
+    // A concurrent retirement must not fabricate a new offline or recovery event.
+    const auto enabled = transaction.exec(
+        "SELECT id FROM devices WHERE home_id=$1 AND id=$2 AND is_active FOR SHARE",
+        pqxx::params{home_id,device_id});
+    if (enabled.empty()) return std::nullopt;
+
+
     const pqxx::result existing =
         transaction.exec(
             R"SQL(
@@ -465,6 +472,13 @@ bool AlarmRepository::resolve_device_offline_alarm(
     pqxx::work transaction(
         connection
     );
+
+    // A concurrent retirement must not fabricate a new offline or recovery event.
+    const auto enabled = transaction.exec(
+        "SELECT id FROM devices WHERE home_id=$1 AND id=$2 AND is_active FOR SHARE",
+        pqxx::params{home_id,device_id});
+    if (enabled.empty()) return false;
+
 
     const pqxx::result resolved =
         transaction.exec(
