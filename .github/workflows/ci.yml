@@ -53,6 +53,10 @@ jobs:
             }
           }
 
+      - name: Verify Flutter QA native configuration isolation
+        shell: pwsh
+        run: ./scripts/test_flutter_qa_configuration.ps1
+
       - name: Cache vcpkg binaries
         uses: actions/cache@v4
         with:
@@ -134,11 +138,13 @@ jobs:
 
       - name: Analyze
         working-directory: mobile
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze
 
       - name: Test
         working-directory: mobile
-        run: flutter test
+        run: |
+          flutter test
+          flutter test test/qa_push_configuration_test.dart --dart-define=VEDASENTIO_QA_DISABLE_PUSH=true --dart-define=VEDASENTIO_API_BASE_URL=http://127.0.0.1:18080
 
   firmware:
     name: ESP32 firmware
