@@ -42,6 +42,7 @@ class FakeAuth extends AuthService {
   final responses = <String, List<Alarm>>{};
   final failures = <String, ApiException>{};
   final reads = <String>[];
+  bool complete = true;
   final acknowledgements = <int>[];
 
   @override
@@ -54,13 +55,14 @@ class FakeAuth extends AuthService {
   }
 
   @override
-  Future<({List<Alarm> alarms, Map<String, String> deviceNames})>
+  Future<({List<Alarm> alarms, Map<String, String> deviceNames, bool complete})>
       loadDashboardHome(String homeId) async {
     reads.add(homeId);
     if (failures.containsKey(homeId)) throw failures[homeId]!;
     return (
       alarms: responses[homeId] ?? [],
       deviceNames: {'device-$homeId': 'Czujnik $homeId'},
+      complete: complete,
     );
   }
 }
