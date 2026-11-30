@@ -246,6 +246,49 @@ class AuthService {
     }
   }
 
+  /// Fetch only unresolved alarms; history limits must not drive the dashboard.
+  Future<({List<Alarm> alarms, Map<String, String> deviceNames})>
+      loadDashboardHome(String homeId) async {
+    final token = await _requireToken();
+    final homePath = '/api/homes/${Uri.encodeComponent(homeId)}';
+    try {
+      final raw = await _api.getList('$homePath/alarms?active=true', token);
+      final alarms = <Alarm>[];
+      for (final item in raw) {
+        if (item is! Map<String, dynamic>) {
+          throw const ApiException('Nieprawidłowe dane alarmów.');
+        }
+        final alarm = Alarm.fromJson(item);
+        if (alarm.homeId != homeId || alarm.id <= 0 ||
+            (!alarm.isActive && !alarm.isResolved)) {
+          throw const ApiException('Nieprawidłowe dane alarmów.');
+        }
+        if (alarm.isActive) alarms.add(alarm);
+      }
+      final names = <String, String>{};
+      if (alarms.isNotEmpty) {
+        try {
+          final devices = await _api.getList('$homePath/devices', token);
+          for (final item in devices.whereType<Map<String, dynamic>>()) {
+            final device = Device.fromJson(item);
+            if (device.homeId == homeId && device.name.isNotEmpty) {
+              names[device.id] = device.name;
+            }
+          }
+        } on ApiException catch (error) {
+          if (error.isUnauthorized || error.isForbidden) rethrow;
+          // The device ID is still useful when its friendly name is unavailable.
+        }
+      }
+      return (alarms: alarms, deviceNames: names);
+    } on ApiException catch (error) {
+      if (error.isUnauthorized && await _tokens.read() == token) {
+        await _tokens.clear();
+      }
+      rethrow;
+    }
+  }
+
   Future<Alarm> acknowledgeAlarm({
     required String homeId,
     required int alarmId,
