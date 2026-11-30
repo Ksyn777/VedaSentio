@@ -122,7 +122,7 @@ W dedykowanym worktree gałęzi feat/74-mqtt-device-security:
     # Tylko przy czystym working tree, bez reset/clean:
     git fetch origin
     git pull --ff-only
-    cmake --build backend/build --config Debug --parallel 2
+    cmake --build backend/build --config Debug --parallel 2 -- /nodeReuse:false
     if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
     ctest --test-dir backend/build -C Debug --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw 'CTest failed' }

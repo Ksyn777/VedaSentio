@@ -123,9 +123,11 @@ mosquitto_pub -h 127.0.0.1 -p "$VEDASENTIO_SMOKE_PORT" -q 1 \
 mosquitto_pub -h 127.0.0.1 -p "$VEDASENTIO_SMOKE_PORT" -q 1 -t "$topic" \
     -m '{"timestamp":"2026-02-30T12:00:01Z","event_type":"door_opened","value":true}'
 wait_marker "[PG] OFFLINE_ALARM_OPENED" 20
-grep -Fq "is not registered" "$test_log"
-grep -Fq "is inactive" "$test_log"
-grep -Fq "must use UTC ISO-8601 format" "$test_log"
+# The owning thread has drained all queued inputs and asserted real DB state.
+# Rejections intentionally use fixed diagnostics, never exception/raw payload text.
+wait_marker "[PG] INVALID_INPUTS_REJECTED" 10
+grep -Fq "[MQTT] Invalid event rejected." "$test_log"
+grep -Fq "[EVENT] Invalid or unauthorized event rejected" "$test_log"
 
 before="$(grep -Fc "[MQTT] Subscription requested:" "$test_log" || true)"
 echo "[PG] Stopping disposable broker..."

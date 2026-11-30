@@ -161,6 +161,7 @@ int main() {
 
         // The script sends malformed JSON value here. No DB mutation allowed.
         std::this_thread::sleep_for(std::chrono::seconds(2));
+        listener.process_pending();
         require(db.get_events(HOME).empty(), "Invalid payload was saved.");
         require(device_list(db)[0].last_seen_at == original,
                 "Invalid payload changed device last_seen.");
@@ -168,6 +169,8 @@ int main() {
                 "Rejected event modified an inactive device.");
         require(alarms.get_alarms(HOME, true, 10).empty(),
                 "Rejected event created an alarm.");
+
+        std::cout << "[PG] INVALID_INPUTS_REJECTED\n";
 
         // Simulate a device that did not report for 3 minutes.
         force_device_offline(conninfo);

@@ -286,8 +286,14 @@ def main():
 
             # Transaction race: a blocked clear must recheck the committed retired row.
             race=create_device("sos_button");rc=credential(race)
-            with device_client(rc) as client:client.publish(topic(race),event("heartbeat"))
-            wait_for(lambda:state(race)["lifecycle"]=="active","race heartbeat")
+            # A broker PUBACK does not confirm the backend has resubscribed after
+            # this second restart (clean session). Retry only the idempotent
+            # heartbeat until real ingest confirms readiness, before racing clear.
+            with device_client(rc) as client:
+                def race_ready():
+                    client.publish(topic(race),event("heartbeat"))
+                    return state(race)["lifecycle"]=="active"
+                wait_for(race_ready,"race heartbeat after reconnect")
             with device_client(rc) as client:client.publish(topic(race),event("sos_pressed"))
             wait_for(lambda:stored(race)==1,"race alarm")
             with ThreadPoolExecutor(max_workers=1) as pool:
