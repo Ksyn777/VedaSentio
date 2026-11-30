@@ -12,12 +12,14 @@ class ActivityScreen extends StatefulWidget {
     required this.session,
     required this.auth,
     required this.onSessionExpired,
+    this.isActive = true,
     super.key,
   });
 
   final SessionData session;
   final AuthService auth;
   final Future<void> Function() onSessionExpired;
+  final bool isActive;
 
   @override
   State<ActivityScreen> createState() => _ActivityScreenState();
@@ -34,7 +36,19 @@ class _ActivityScreenState extends State<ActivityScreen> {
   @override
   void initState() {
     super.initState();
-    _loadActivity();
+    if (widget.isActive) {
+      _loadActivity();
+    } else {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ActivityScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      _loadActivity();
+    }
   }
 
   Future<void> _loadActivity() async {
@@ -539,12 +553,23 @@ class _ActivityScreenState extends State<ActivityScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
           children: [
-            Text(
-              'Aktywność',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: VedaColors.text,
-                    fontWeight: FontWeight.w600,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Aktywność',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                          color: VedaColors.text,
+                          fontWeight: FontWeight.w600,
+                        ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Odśwież teraz',
+                  onPressed: _loading ? null : _loadActivity,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             const Text(

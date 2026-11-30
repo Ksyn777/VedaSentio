@@ -62,6 +62,14 @@ final _event = SensorEvent(
 /// Fixtures exist only in tests. Application continues to use the real API.
 class _Auth extends AuthService {
   int logins = 0;
+  int eventReads = 0;
+  int alarmReads = 0;
+  List<SensorEvent> events = [_event];
+  List<Alarm> alarms = [
+    _alarm('active'),
+    _alarm('acknowledged', severity: 'warning'),
+    _alarm('resolved'),
+  ];
   @override
   Future<SessionData> login(String email, String password) async {
     logins++;
@@ -70,16 +78,17 @@ class _Auth extends AuthService {
 
   @override
   Future<List<SensorEvent>> loadHomeEvents(String homeId,
-          {int limit = 50}) async =>
-      [_event];
+      {int limit = 50}) async {
+    eventReads++;
+    return events;
+  }
+
   @override
   Future<List<Alarm>> loadHomeAlarms(String homeId,
-          {String? status, int limit = 50}) async =>
-      [
-        _alarm('active'),
-        _alarm('acknowledged', severity: 'warning'),
-        _alarm('resolved')
-      ];
+      {String? status, int limit = 50}) async {
+    alarmReads++;
+    return alarms;
+  }
   @override
   Future<HomeDetailsData> loadHomeDetails(String homeId,
           {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
@@ -264,6 +273,69 @@ void main() {
     expect(auth.logins, 1);
     expect(result, same(_session));
   });
+  testWidgets('history and activity reload on tab return and manual refresh',
+      (tester) async {
+    final auth = _Auth()
+      ..events = []
+      ..alarms = [];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildVedaTheme(),
+      home: DashboardScreen(
+        session: _session,
+        auth: auth,
+        onLogout: () async {},
+        onSessionExpired: () async {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(auth.eventReads, 0);
+    expect(auth.alarmReads, 0);
+
+    Future<void> select(int index) async {
+      await tester.tap(find.byType(NavigationDestination).at(index));
+      await tester.pumpAndSettle();
+    }
+
+    await select(2);
+    expect(auth.alarmReads, 1);
+    expect(find.text('Brak alarmów'), findsOneWidget);
+    await tester.tap(find.text('Krytyczne'));
+    await tester.pumpAndSettle();
+
+    await select(1);
+    expect(auth.eventReads, 1);
+    expect(find.text('Brak aktywności'), findsOneWidget);
+    await select(0);
+
+    auth.alarms = [
+      _alarm('resolved'),
+      _alarm('active', severity: 'warning'),
+    ];
+    auth.events = [_event];
+
+    await select(2);
+    expect(auth.alarmReads, 2);
+    expect(find.text('Zakończony'), findsOneWidget);
+    expect(find.text('Urządzenie offline'), findsNothing);
+    expect(tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Krytyczne'),
+    ).selected, isTrue);
+
+    await tester.tap(find.byTooltip('Odśwież teraz'));
+    await tester.pumpAndSettle();
+    expect(auth.alarmReads, 3);
+
+    await select(1);
+    expect(auth.eventReads, 2);
+    expect(find.text('Ostatnie zdarzenia: 1'), findsOneWidget);
+    expect(find.text('Brak aktywności'), findsNothing);
+    await tester.tap(find.byTooltip('Odśwież teraz'));
+    await tester.pumpAndSettle();
+    expect(auth.eventReads, 3);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('navigation and account logout remain available', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);

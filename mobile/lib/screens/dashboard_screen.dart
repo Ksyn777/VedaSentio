@@ -266,11 +266,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           _buildHomeTab(context),
           ActivityScreen(
+            isActive: _selectedIndex == 1,
             session: widget.session,
             auth: widget.auth,
             onSessionExpired: widget.onSessionExpired,
           ),
           AlarmHistoryScreen(
+            isActive: _selectedIndex == 2,
             session: widget.session,
             auth: widget.auth,
             onSessionExpired: widget.onSessionExpired,
