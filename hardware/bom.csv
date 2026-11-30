@@ -1,0 +1,15 @@
+profile,item,qty_per_node,status
+all,ESP32-WROOM-32 development board esp32dev,1,measure actual board
+all,Regulated 5V USB supply and matched cable,1,select after board inspection
+all,10k resistor,1,candidate
+all,1k resistor,1,candidate
+all,100nF capacitor,1,optional
+all,Insulated terminal and twisted pair,1,select by cable
+all,Nonconductive spacers and straps,1 set,measure
+all,M3 compatible plastic screws approximately 10mm,4,verify coupon
+all,PETG printed base and lid,1 set,R0
+door,Reed switch and magnet MC-38 style,1,proposed verify polarity
+sos,Momentary NO panel button,1,proposed measure panel hole and depth
+flood,Low voltage dry contact leak sensor or bench float switch,1,proposed
+smoke/co/gas,Certified standalone alarm with approved isolated relay accessory,1 each,select per manufacturer
+aa,4xAA holder and protected regulated 5V converter and switch,1 set,optional validate separately
