@@ -20,7 +20,7 @@
     "/api/homes": {
       "get": {
         "operationId": "listHomes",
-        "description": "Existing route; proposed additive revision.",
+        "description": "Existing route; proposed additive revision. Existing fields remain valid.",
         "x-roles": [
           "owner",
           "caregiver",
@@ -378,7 +378,7 @@
     "/api/homes/{home_id}/devices": {
       "get": {
         "operationId": "listDevices",
-        "description": "Existing route; additive lifecycle fields, legacy is_active/is_online retained by implementation.",
+        "description": "Existing route; additive lifecycle fields, legacy is_active/is_online retained.",
         "x-roles": [
           "owner",
           "caregiver",
@@ -1443,11 +1443,53 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Paired, encrypted credential envelope available",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PairResult"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PairResult"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "paired"
+                        }
+                      },
+                      "required": [
+                        "credential_envelope"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Broker provisioning pending; retry same signed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PairResult"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "state": {
+                          "const": "processing"
+                        }
+                      },
+                      "not": {
+                        "required": [
+                          "credential_envelope"
+                        ]
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -1532,7 +1574,8 @@
               }
             }
           }
-        }
+        },
+        "x-device-auth": "Device enrollment signature; no bearer token. Signature covers canonical transcript specified by #75."
       }
     },
     "/api/homes/{home_id}/devices/{device_id}/tests": {
@@ -2244,7 +2287,7 @@
           "created_at",
           "revision"
         ],
-        "additionalProperties": false
+        "additionalProperties": true
       },
       "DeviceInput": {
         "type": "object",
@@ -2290,7 +2333,8 @@
           }
         },
         "required": [],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "minProperties": 1
       },
       "Device": {
         "type": "object",
@@ -2385,6 +2429,14 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "Legacy compatibility; not an online or test result."
+          },
+          "is_online": {
+            "type": "boolean",
+            "description": "Legacy compatibility; not proof of sensor health."
           }
         },
         "required": [
@@ -2402,9 +2454,11 @@
           "revocation_pending",
           "created_at",
           "updated_at",
-          "revision"
+          "revision",
+          "is_active",
+          "is_online"
         ],
-        "additionalProperties": false
+        "additionalProperties": true
       },
       "PairStart": {
         "type": "object",
