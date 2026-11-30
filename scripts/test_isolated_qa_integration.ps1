@@ -53,6 +53,42 @@ try {
     $global:VEDASENTIO_ACCESS_TOKEN=$login.access_token
     & "$PSScriptRoot/smoke_door_mqtt_api.ps1" -State opened
     & "$PSScriptRoot/smoke_door_mqtt_api.ps1" -State closed
+    # #73 — API-only registry smoke against this exact disposable instance.
+    $authHeaders=@{Authorization="Bearer $global:VEDASENTIO_ACCESS_TOKEN"}
+    function Invoke-RegistryQa {
+        param([string]$Method,[string]$Path,[hashtable]$Body,[int]$Expected,
+              [string]$Key,[long]$Revision=0)
+        $headers=$authHeaders.Clone()
+        if ($Key) { $headers['Idempotency-Key']=$Key }
+        if ($Revision -gt 0) { $headers['If-Match']='"'+$Revision+'"' }
+        $args=@{Method=$Method;Uri="$env:VEDASENTIO_API_BASE_URL$Path";Headers=$headers;
+            MaximumRedirection=0;TimeoutSec=10;SkipHttpErrorCheck=$true;StatusCodeVariable='status'}
+        if ($null -ne $Body) { $args.Body=($Body|ConvertTo-Json -Compress); $args.ContentType='application/json' }
+        $result=Invoke-RestMethod @args
+        if ($status -ne $Expected) { throw "Registry QA: expected HTTP $Expected, got $status ($Method)." }
+        return $result
+    }
+    $homeKey=[Guid]::NewGuid().ToString()
+    $home=Invoke-RegistryQa -Method POST -Path '/api/homes' -Body @{name='Registry QA home'} -Expected 201 -Key $homeKey
+    $same=Invoke-RegistryQa -Method POST -Path '/api/homes' -Body @{name='Registry QA home'} -Expected 201 -Key $homeKey
+    if ($home.id -ne $same.id -or $home.role -ne 'owner') { throw 'Registry QA home replay/role failed.' }
+    $homePath="/api/homes/$($home.id)"
+    $home=Invoke-RegistryQa -Method PATCH -Path $homePath -Body @{name='Registry QA edited'} -Expected 200 -Revision 1
+    if ($home.revision -ne 2) { throw 'Registry QA home revision failed.' }
+    $deviceBody=@{name='Test door';room='Kitchen';device_type='door_contact'}
+    $deviceKey=[Guid]::NewGuid().ToString()
+    $device=Invoke-RegistryQa -Method POST -Path "$homePath/devices" -Body $deviceBody -Expected 201 -Key $deviceKey
+    if ($device.lifecycle -ne 'pending' -or $device.connection -ne 'unknown' -or $device.is_online -or $device.is_active) { throw 'Registry QA false activation.' }
+    $devicePath="$homePath/devices/$($device.id)"
+    $null=Invoke-RegistryQa -Method PATCH -Path $devicePath -Body @{is_active=$true} -Expected 400 -Revision 1
+    $device=Invoke-RegistryQa -Method PATCH -Path $devicePath -Body @{room='Hall'} -Expected 200 -Revision 1
+    $null=Invoke-RegistryQa -Method PATCH -Path $devicePath -Body @{room='Stale'} -Expected 409 -Revision 1
+    $device=Invoke-RegistryQa -Method POST -Path "$devicePath/retire" -Body @{reason='QA only'} -Expected 202 -Key ([Guid]::NewGuid().ToString()) -Revision 2
+    if ($device.lifecycle -ne 'retired' -or $device.is_active -or $device.is_online) { throw 'Registry QA retirement failed.' }
+    $read=Invoke-RegistryQa -Method GET -Path $devicePath -Expected 200
+    if ($read.id -ne $device.id -or $read.lifecycle -ne 'retired') { throw 'Registry QA history identity lost.' }
+    Write-Host '[REGISTRY QA] PASS home create/replay/edit, pending device, role-bound API, validation, revision conflict and retire.'
+
     & "$binaryDir/vedasentio_alarm_flow_test.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Alarm regression failed.' }
 
