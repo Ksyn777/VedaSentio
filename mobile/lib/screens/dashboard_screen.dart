@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/veda_theme.dart';
 
 import '../models/session_data.dart';
 import '../services/auth_service.dart';
@@ -65,31 +66,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const Text(
             'VedaSentio',
             style: TextStyle(
-              color: Color(0xFF3A2A24),
+              color: VedaColors.text,
               fontSize: 24,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 32),
           Text(
             'Witaj, ${widget.session.user.displayName}',
             style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: const Color(0xFF3A2A24),
-                  fontWeight: FontWeight.w800,
+                  color: VedaColors.text,
+                  fontWeight: FontWeight.w600,
                 ),
           ),
           const SizedBox(height: 5),
           Text(
             widget.session.user.email,
             style: const TextStyle(
-              color: Color(0xFF81746C),
+              color: VedaColors.secondary,
             ),
           ),
           const SizedBox(height: 8),
           const Text(
             'Sprawdź aktualny stan bezpieczeństwa swoich bliskich.',
             style: TextStyle(
-              color: Color(0xFF776A63),
+              color: VedaColors.secondary,
               height: 1.35,
             ),
           ),
@@ -100,8 +101,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Text(
                   'Twoje gospodarstwa',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: const Color(0xFF3A2A24),
-                        fontWeight: FontWeight.w800,
+                        color: VedaColors.text,
+                        fontWeight: FontWeight.w600,
                       ),
                 ),
               ),
@@ -109,12 +110,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 width: 42,
                 height: 42,
                 decoration: const BoxDecoration(
-                  color: Color(0xFFF6EEE5),
+                  color: VedaColors.primarySoft,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.home_work_outlined,
-                  color: Color(0xFFB85C3B),
+                  color: VedaColors.primary,
                   size: 22,
                 ),
               ),
@@ -126,23 +127,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: const Color(0xFFF0E7DF),
+                  color: VedaColors.border,
                 ),
               ),
               child: const Row(
                 children: [
                   Icon(
                     Icons.home_outlined,
-                    color: Color(0xFF81746C),
+                    color: VedaColors.secondary,
                   ),
                   SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'Brak przypisanych gospodarstw',
                       style: TextStyle(
-                        color: Color(0xFF5C4F48),
+                        color: VedaColors.text,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -161,15 +162,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(26),
+                      borderRadius: BorderRadius.circular(22),
                       onTap: () => _openHome(context, index),
                       child: Ink(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(26),
+                          borderRadius: BorderRadius.circular(22),
                           border: Border.all(
-                            color: const Color(0xFFF0E7DF),
+                            color: VedaColors.border,
                           ),
                           boxShadow: const [
                             BoxShadow(
@@ -185,12 +186,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               width: 56,
                               height: 56,
                               decoration: const BoxDecoration(
-                                color: Color(0xFFFFE9DE),
+                                color: VedaColors.primarySoft,
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
                                 Icons.home_outlined,
-                                color: Color(0xFFB85C3B),
+                                color: VedaColors.primary,
                                 size: 29,
                               ),
                             ),
@@ -202,16 +203,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   Text(
                                     home.name,
                                     style: const TextStyle(
-                                      color: Color(0xFF3A2A24),
+                                      color: VedaColors.text,
                                       fontSize: 17,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
                                     'Dom • ${_roleLabel(home.role)}',
                                     style: const TextStyle(
-                                      color: Color(0xFF81746C),
+                                      color: VedaColors.secondary,
                                       fontSize: 13,
                                     ),
                                   ),
@@ -221,15 +222,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       Icon(
                                         Icons.sensors_outlined,
                                         size: 17,
-                                        color: Color(0xFF2F8F4E),
+                                        color: VedaColors.primary,
                                       ),
                                       SizedBox(width: 6),
                                       Text(
                                         'Otwórz monitoring',
                                         style: TextStyle(
-                                          color: Color(0xFF2F8F4E),
+                                          color: VedaColors.primary,
                                           fontSize: 12,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w600,
                                         ),
                                       ),
                                     ],
@@ -239,7 +240,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             const Icon(
                               Icons.chevron_right_rounded,
-                              color: Color(0xFF9C8F87),
+                              color: VedaColors.secondary,
                               size: 28,
                             ),
                           ],
@@ -258,7 +259,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFFF8EF),
+      backgroundColor: VedaColors.background,
       body: IndexedStack(
         index: _selectedIndex,
         children: [
@@ -279,39 +280,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
-        height: 72,
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFFFE1D2),
-        surfaceTintColor: Colors.transparent,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Dom',
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: NavigationBar(
+            selectedIndex: _selectedIndex,
+            onDestinationSelected: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+            height: 72,
+            backgroundColor: Colors.white,
+            indicatorColor: VedaColors.primarySoft,
+            surfaceTintColor: Colors.transparent,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: 'Dom',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.timeline_outlined),
+                selectedIcon: Icon(Icons.timeline_rounded),
+                label: 'Aktywność',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.history_outlined),
+                selectedIcon: Icon(Icons.history_rounded),
+                label: 'Historia',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline_rounded),
+                selectedIcon: Icon(Icons.person_rounded),
+                label: 'Konto',
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.timeline_outlined),
-            selectedIcon: Icon(Icons.timeline_rounded),
-            label: 'Aktywność',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history_rounded),
-            label: 'Historia',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Konto',
-          ),
-        ],
+        ),
       ),
     );
   }

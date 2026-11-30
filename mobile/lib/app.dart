@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/auth_gate.dart';
+import 'theme/veda_theme.dart';
 
 class VedaSentioApp extends StatelessWidget {
   const VedaSentioApp({super.key});
@@ -9,10 +10,7 @@ class VedaSentioApp extends StatelessWidget {
     return MaterialApp(
       title: 'VedaSentio',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF345E8A)),
-        useMaterial3: true,
-      ),
+      theme: buildVedaTheme(),
       home: const AuthGate(),
     );
   }
