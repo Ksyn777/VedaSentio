@@ -32,7 +32,8 @@ public:
     std::vector<Alarm> get_alarms(
         const std::string& home_id,
         bool active_only,
-        int limit = 100
+        int limit = 100,
+        std::optional<long long> after_id = std::nullopt
     ) const;
 
     std::optional<Alarm> acknowledge_alarm(
