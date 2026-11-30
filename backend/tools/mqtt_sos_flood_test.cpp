@@ -87,10 +87,11 @@ struct Fixture {
 };
 
 template<typename Pred>
-void wait_until(Pred pred, const char* error, int seconds = 25) {
+void wait_until(MqttClient& receiver, Pred pred, const char* error, int seconds = 25) {
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::seconds(seconds);
     while (std::chrono::steady_clock::now() < deadline) {
+        receiver.process_pending();
         if (pred()) return;
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
@@ -135,7 +136,7 @@ int main() {
         client.start("ci", "ci");
         std::cout << "[ALARM-MQTT] READY\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             auto active = alarms.get_alarms(HOME, true, 10);
             return database.get_events(HOME).size() == 1 &&
                    active.size() == 1 && active[0].alarm_type == "sos";
@@ -147,7 +148,7 @@ int main() {
         const long long sos_alarm_id = first_sos->id;
         std::cout << "[ALARM-MQTT] SOS_OPENED\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             auto current = find_alarm(alarms, "sos", true);
             return database.get_events(HOME).size() == 2 &&
                    current.has_value() &&
@@ -164,7 +165,7 @@ int main() {
                 "Repeated SOS created multiple active alarms");
         std::cout << "[ALARM-MQTT] SOS_REPEAT_OK\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             return database.get_events(HOME).size() == 3 &&
                    alarms.get_alarms(HOME, true, 10).empty();
         }, "SOS was not resolved");
@@ -178,13 +179,14 @@ int main() {
 
         // The script now sends two rejected messages; neither may write data.
         std::this_thread::sleep_for(std::chrono::seconds(2));
+        client.process_pending();
         require(database.get_events(HOME).size() == 3 &&
                 alarms.get_alarms(HOME, true, 10).empty() &&
                 push_attempts.load() == 1,
                 "Rejected messages changed events, alarms, or push");
         std::cout << "[ALARM-MQTT] INVALID_REJECTED\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             auto active = find_alarm(alarms, "flood", true);
             return database.get_events(HOME).size() == 4 && active.has_value();
         }, "Flood did not open an alarm");
@@ -196,7 +198,7 @@ int main() {
         const long long flood_alarm_id = first_flood->id;
         std::cout << "[ALARM-MQTT] FLOOD_OPENED\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             auto current = find_alarm(alarms, "flood", true);
             return database.get_events(HOME).size() == 5 &&
                    current.has_value() &&
@@ -210,7 +212,7 @@ int main() {
                 "Repeated flood created another active alarm");
         std::cout << "[ALARM-MQTT] FLOOD_REPEAT_OK\n";
 
-        wait_until([&] {
+        wait_until(client, [&] {
             return database.get_events(HOME).size() == 6 &&
                    alarms.get_alarms(HOME, true, 10).empty();
         }, "Flood alarm was not resolved");

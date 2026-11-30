@@ -207,6 +207,7 @@ add_test(
 add_executable(vedasentio_mqtt_reconnect_test
     tools/mqtt_reconnect_lifecycle_test.cpp
     src/mqtt/MqttClient.cpp
+    src/mqtt/MqttTls.cpp
 )
 target_include_directories(vedasentio_mqtt_reconnect_test BEFORE PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/mqtt_test_support
@@ -234,3 +235,17 @@ add_test(
 add_executable(vedasentio_runtime_config_test tools/runtime_config_test.cpp)
 target_include_directories(vedasentio_runtime_config_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_test(NAME runtime_config COMMAND vedasentio_runtime_config_test)
+
+add_executable(vedasentio_mqtt_security_policy_test tools/mqtt_security_policy_test.cpp)
+target_include_directories(vedasentio_mqtt_security_policy_test PRIVATE src)
+add_test(NAME mqtt_security_policy COMMAND vedasentio_mqtt_security_policy_test)
+
+add_library(vedasentio_mqtt_security STATIC src/mqtt/DynamicSecurityBroker.cpp src/mqtt/DeviceSecurityService.cpp src/mqtt/MqttTls.cpp)
+target_compile_definitions(vedasentio_mqtt_security PRIVATE PAHO_MQTTPP_IMPORTS)
+target_include_directories(vedasentio_mqtt_security PUBLIC src)
+target_link_libraries(vedasentio_mqtt_security PUBLIC vedasentio_security libpqxx::pqxx nlohmann_json::nlohmann_json PahoMqttCpp::paho-mqttpp3-shared)
+target_link_libraries(vedasentio_backend PRIVATE vedasentio_mqtt_security)
+
+add_executable(vedasentio_mqtt_security_probe tools/mqtt_security_probe.cpp src/alarms/AlarmRepository.cpp)
+target_compile_definitions(vedasentio_mqtt_security_probe PRIVATE PAHO_MQTTPP_IMPORTS)
+target_link_libraries(vedasentio_mqtt_security_probe PRIVATE vedasentio_mqtt_security vedasentio_event_parser)

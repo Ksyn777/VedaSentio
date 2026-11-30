@@ -34,8 +34,14 @@ struct RuntimeConfig
             const char* value = std::getenv(name);
             return parse_service_port(value ? std::optional<std::string>(value) : std::nullopt, fallback, name);
         };
-        return {read("VEDASENTIO_MQTT_PORT", 1883), read("VEDASENTIO_API_PORT", 8080)};
+        const char* qa = std::getenv("VEDASENTIO_QA_MQTT_PLAINTEXT");
+        return {read("VEDASENTIO_MQTT_PORT", qa && std::string(qa)=="true" ? 1883 : 8883), read("VEDASENTIO_API_PORT", 8080)};
     }
 
-    std::string mqtt_address() const { return "tcp://127.0.0.1:" + std::to_string(mqtt_port); }
+    std::string mqtt_address() const {
+        const char* host=std::getenv("VEDASENTIO_MQTT_HOST");
+        const char* qa=std::getenv("VEDASENTIO_QA_MQTT_PLAINTEXT");
+        return std::string(qa && std::string(qa)=="true" ? "tcp://" : "ssl://") +
+            (host && *host ? host : "127.0.0.1") + ":" + std::to_string(mqtt_port);
+    }
 };

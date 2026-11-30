@@ -9,6 +9,7 @@ if [[ "${VEDASENTIO_DB_HOST:-}" != "127.0.0.1" ]] ||
 fi
 export PGPASSWORD="${VEDASENTIO_DB_PASSWORD:?}"
 export VEDASENTIO_SMOKE_PORT="${VEDASENTIO_SMOKE_PORT:-28885}"
+export VEDASENTIO_QA_MQTT_PLAINTEXT=true
 
 workdir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/vedasentio-sos-flood.XXXXXX")"
 test_pid=""
@@ -49,6 +50,7 @@ echo "[ALARM-MQTT] Compiling production MQTT, parsing, alarm and database source
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Ibackend/src \
     backend/tools/mqtt_sos_flood_test.cpp \
     backend/src/mqtt/MqttClient.cpp \
+    backend/src/mqtt/MqttTls.cpp \
     backend/src/mqtt/SensorEventParser.cpp \
     backend/src/database/Database.cpp \
     backend/src/alarms/AlarmRepository.cpp \
@@ -111,7 +113,7 @@ marker "[ALARM-MQTT] SOS_RESOLVED"
 publish "$sos" '{"timestamp":"2026-11-22T10:00:03Z","event_type":"unknown_test","value":true}'
 publish "$sos" '{"timestamp":"2026-11-22T10:00:04Z","event_type":"sos_pressed","value":false}'
 marker "[ALARM-MQTT] INVALID_REJECTED"
-rejected_count="$(grep -Fc "[EVENT] Rejected:" "$test_log" || true)"
+rejected_count="$(grep -Fc "[MQTT] Invalid event rejected." "$test_log" || true)"
 if ((rejected_count < 2)); then
     echo "[ALARM-MQTT] Expected two explicitly rejected MQTT messages, got $rejected_count" >&2
     exit 1

@@ -9,6 +9,7 @@ if ! [[ "$port" =~ ^[0-9]+$ ]] || ((port < 1024 || port > 65535)); then
     exit 1
 fi
 export VEDASENTIO_SMOKE_PORT="$port"
+export VEDASENTIO_QA_MQTT_PLAINTEXT=true
 
 workdir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/vedasentio-mqtt-smoke.XXXXXX")"
 broker_pid=""
@@ -50,6 +51,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread \
     -Ibackend/src \
     backend/tools/mqtt_reconnect_smoke.cpp \
     backend/src/mqtt/MqttClient.cpp \
+    backend/src/mqtt/MqttTls.cpp \
     backend/src/mqtt/SensorEventParser.cpp \
     -lpaho-mqttpp3 -lpaho-mqtt3as \
     -o "$binary"

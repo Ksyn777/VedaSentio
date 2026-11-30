@@ -1,0 +1,356 @@
+"""#74 real broker/native backend/PostgreSQL tests; owned disposable loopback QA."""
+import argparse
+from datetime import datetime, timedelta, timezone
+from itertools import count
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from mqtt_security_test_client import Client,Denied
+
+ROOT=Path(__file__).resolve().parent.parent
+IMAGE="eclipse-mosquitto@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"
+
+def run(args,*,data=None,env=None,check=True,timeout=90):
+    result=subprocess.run([str(a) for a in args],input=data,text=True,encoding="utf-8",
+                          capture_output=True,env=env,timeout=timeout)
+    if check and result.returncode:raise RuntimeError("Subprocess failed: "+Path(str(args[0])).name)
+    return result
+def docker(*args,**kwargs):return run(["docker",*args],**kwargs)
+def inventory():
+    ids=docker("ps","-aq").stdout.split()
+    rows=json.loads(docker("inspect",*ids).stdout) if ids else []
+    stable=[{"id":r["Id"],"config":r["Config"],"host":r["HostConfig"],
+             "mounts":sorted(r["Mounts"],key=lambda m:m["Destination"]),"started":r["State"]["StartedAt"]} for r in rows]
+    stable.sort(key=lambda r:r["id"])
+    return {r["id"]:hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in stable}
+def free_port():
+    with socket.socket() as s:s.bind(("127.0.0.1",0));return s.getsockname()[1]
+def wait_for(check,label,timeout=45):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        try:
+            value=check()
+            if value:return value
+        except (OSError,urllib.error.URLError,Denied):pass
+        time.sleep(.15)
+    raise AssertionError("Timeout: "+label)
+def expect(ok,label):
+    if not ok:raise AssertionError(label)
+    print("[MQTT SECURITY QA] PASS "+label,flush=True)
+def rejected(action,exceptions,label):
+    try:action()
+    except exceptions:expect(True,label);return
+    raise AssertionError(label+" unexpectedly accepted")
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--confirm-isolated",action="store_true")
+    parser.add_argument("--binary-directory",required=True,type=Path)
+    args=parser.parse_args()
+    if not args.confirm_isolated:raise RuntimeError("Explicit QA confirmation required.")
+    if any(os.environ.get(k) for k in ("DOCKER_HOST","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH")):
+        raise RuntimeError("Docker endpoint overrides forbidden.")
+    endpoint=docker("context","inspect",docker("context","show").stdout.strip(),"--format","{{.Endpoints.docker.Host}}").stdout.strip()
+    if not endpoint.startswith("npipe:" if os.name=="nt" else "unix:"):raise RuntimeError("Local Docker required.")
+    binary=args.binary_directory.resolve()
+    suffix=".exe" if os.name=="nt" else ""
+    backend=binary/("vedasentio_backend"+suffix);probe=binary/("vedasentio_mqtt_security_probe"+suffix)
+    if not backend.is_file() or not probe.is_file():raise RuntimeError("Build backend and security probe first.")
+    openssl=shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
+    before=inventory();qa_id=secrets.token_hex(6);name="vsqa-"+qa_id;db_name="vs74_"+qa_id
+    db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
+    owned=[];network=None;volume=None;process=None;log=None
+    print("[MQTT SECURITY QA] ID "+qa_id,flush=True)
+    with tempfile.TemporaryDirectory(prefix="vedasentio-74-") as temp:
+        folder=Path(temp)
+        try:
+            ca=folder/"ca.pem";cert=folder/"server.pem";key=folder/"server.key"
+            run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=VedaSentio disposable QA CA","-keyout",folder/"ca.key","-out",ca])
+            run([openssl,"req","-newkey","rsa:2048","-nodes","-subj","/CN=127.0.0.1","-keyout",key,"-out",folder/"server.csr"])
+            (folder/"ext.cnf").write_text("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n",encoding="ascii")
+            run([openssl,"x509","-req","-in",folder/"server.csr","-CA",ca,"-CAkey",folder/"ca.key","-CAcreateserial","-days","1","-extfile",folder/"ext.cnf","-out",cert])
+            (folder/"index").write_text("")
+            (folder/"serial").write_text("1000")
+            (folder/"ca.cnf").write_text("\n".join([
+                "[ca]","default_ca=qa","[qa]","database="+(folder/"index").as_posix(),
+                "serial="+(folder/"serial").as_posix(),"new_certs_dir="+folder.as_posix(),
+                "certificate="+ca.as_posix(),"private_key="+(folder/"ca.key").as_posix(),
+                "default_md=sha256","policy=qa_policy","[qa_policy]","commonName=supplied",""]))
+            (folder/"expired-ext.cnf").write_text("[server]\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+            run([openssl,"ca","-batch","-config",folder/"ca.cnf","-startdate","20200101000000Z","-enddate","20200102000000Z",
+                 "-in",folder/"server.csr","-out",folder/"expired.pem","-extensions","server","-extfile",folder/"expired-ext.cnf"])
+            run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=Wrong QA CA",
+                 "-keyout",folder/"wrong.key","-out",folder/"wrong.pem"])
+            env=dict(os.environ)
+            for setting in ["GOOGLE_APPLICATION_CREDENTIALS","VEDASENTIO_QA_MQTT_PLAINTEXT"]:env.pop(setting,None)
+            env.update({"VEDASENTIO_DB_HOST":"127.0.0.1","VEDASENTIO_DB_PORT":str(db_port),"VEDASENTIO_DB_NAME":db_name,
+              "VEDASENTIO_DB_USER":"qa","VEDASENTIO_DB_PASSWORD":secrets.token_hex(32),"VEDASENTIO_MQTT_HOST":"127.0.0.1",
+              "VEDASENTIO_MQTT_PORT":str(mqtt_port),"VEDASENTIO_API_PORT":str(api_port),"VEDASENTIO_MQTT_CA_FILE":str(ca),
+              "VEDASENTIO_MQTT_USER":"backend","VEDASENTIO_MQTT_PASSWORD":secrets.token_hex(32),
+              "VEDASENTIO_MQTT_ADMIN_USER":"admin","VEDASENTIO_MQTT_ADMIN_PASSWORD":secrets.token_hex(32)})
+            for setting in ["VEDASENTIO_DATA_ENCRYPTION_KEY_B64","VEDASENTIO_LOOKUP_HMAC_KEY_B64","VEDASENTIO_JWT_SIGNING_KEY_B64"]:
+                env[setting]=base64.b64encode(secrets.token_bytes(32)).decode()
+            network=docker("network","create","--label","org.vedasentio.qa="+qa_id,name).stdout.strip()
+            db=docker("run","-d","--name",name+"-db","--network",name,"--label","org.vedasentio.qa="+qa_id,
+              "--label","org.vedasentio.qa.role=db","--tmpfs","/var/lib/postgresql/data","-p",f"127.0.0.1:{db_port}:5432",
+              "-e","POSTGRES_PASSWORD","-e","POSTGRES_USER=qa","-e","POSTGRES_DB="+db_name,"postgres:17",
+              env=dict(os.environ,POSTGRES_PASSWORD=env["VEDASENTIO_DB_PASSWORD"])).stdout.strip()
+            owned.append((db,"db"))
+            volume=docker("volume","create","--label","org.vedasentio.qa="+qa_id,name+"-config").stdout.strip()
+            broker=docker("run","-d","--name",name+"-mqtt","--network",name,"--user","1883:1883",
+              "--label","org.vedasentio.qa="+qa_id,"--label","org.vedasentio.qa.role=mqtt",
+              "--mount","type=volume,src="+volume+",dst=/mosquitto/config","--tmpfs","/mosquitto/data:uid=1883,gid=1883,mode=0700",
+              "-p",f"127.0.0.1:{mqtt_port}:8883","--entrypoint","sh",IMAGE,
+              "-c","while [ ! -f /mosquitto/config/ready ]; do sleep 1; done; exec mosquitto -c /mosquitto/config/qa.conf").stdout.strip()
+            owned.append((broker,"mqtt"))
+            docker("exec","-u","0",broker,"sh","-c","chown 1883:1883 /mosquitto/config; chmod 700 /mosquitto/config")
+            def write_broker(filename,data):
+                if filename not in {"qa.conf","ca.pem","server.pem","server.key","dynamic-security.json","ready"}:raise ValueError("Unknown fixture")
+                docker("exec","-i",broker,"sh","-c","umask 077; cat > /mosquitto/config/"+filename,data=data)
+            def acl(kind,topic):return {"acltype":kind,"topic":topic,"allow":True,"priority":0}
+            def initial_client(user,password):
+                filename="/mosquitto/data/bootstrap-"+user+".json"
+                docker("exec",broker,"mosquitto_ctrl","dynsec","init",filename,user,password)
+                data=json.loads(docker("exec",broker,"cat",filename).stdout)["clients"][0]
+                docker("exec",broker,"rm",filename)
+                data["roles"]=[{"rolename":user,"priority":0}]
+                return data
+            admin=[acl("publishClientSend","$CONTROL/dynamic-security/v1"),acl("subscribeLiteral","$CONTROL/dynamic-security/v1/response"),acl("publishClientReceive","$CONTROL/dynamic-security/v1/response")]
+            backend_acl=[acl("subscribeLiteral","vedasentio/+/+/event"),acl("publishClientReceive","vedasentio/+/+/event"),acl("publishClientSend","vedasentio/+/+/receipt")]
+            initial={"defaultACLAccess":{"publishClientSend":False,"publishClientReceive":False,"subscribe":False,"unsubscribe":False},
+              "clients":[initial_client("admin",env["VEDASENTIO_MQTT_ADMIN_PASSWORD"]),initial_client("backend",env["VEDASENTIO_MQTT_PASSWORD"])],
+              "groups":[],"roles":[{"rolename":"admin","acls":admin},{"rolename":"backend","acls":backend_acl}]}
+            write_broker("qa.conf","listener 8883\nallow_anonymous false\npersistence false\ncertfile /mosquitto/config/server.pem\nkeyfile /mosquitto/config/server.key\ntls_version tlsv1.2\nplugin /usr/lib/mosquitto_dynamic_security.so\nplugin_opt_config_file /mosquitto/config/dynamic-security.json\nlog_type error\n")
+            write_broker("dynamic-security.json",json.dumps(initial))
+            for filename in ["ca.pem","server.pem","server.key"]:write_broker(filename,(folder/filename).read_text())
+            write_broker("ready","")
+            def sql(statement):
+                return docker("exec","-i",db,"psql","-X","-U","qa","-d",db_name,"-v","ON_ERROR_STOP=1","-At",data=statement).stdout.strip()
+            wait_for(lambda:docker("exec",db,"pg_isready","-U","qa","-d",db_name,check=False).returncode==0,"PostgreSQL")
+            for migration in sorted((ROOT/"database").glob("0*_*.sql")):sql(migration.read_text(encoding="utf-8-sig"))
+            sql((ROOT/"database/dev_seed.sql").read_text(encoding="utf-8-sig"))
+            def backend_client():return Client(mqtt_port,ca,"backend",env["VEDASENTIO_MQTT_PASSWORD"],"backend_probe")
+            def broker_ready():
+                with backend_client():return True
+            wait_for(broker_ready,"TLS Mosquitto")
+            expect("2.1.2" in docker("exec",broker,"mosquitto","-h").stdout,"Mosquitto 2.1.2 compatibility")
+            def native(command,home="",device="",*,ok=True,overrides=None,payload=None):
+                child=dict(env);child.update(overrides or {});output=folder/(secrets.token_hex(8)+".json")
+                child["VEDASENTIO_SECURITY_TEST_OUTPUT"]=str(output)
+                result=run([probe,command]+([home,device] if home else []),env=child,check=False,data=json.dumps(payload) if payload else None)
+                if (result.returncode==0)!=ok:raise AssertionError("Native result: "+command)
+                value=json.loads(output.read_text()) if output.exists() else None
+                output.unlink(missing_ok=True);return value
+            native("ping");expect(True,"native Paho verified TLS")
+            for overrides in [{"VEDASENTIO_MQTT_CA_FILE":str(folder/"wrong.pem")},{"VEDASENTIO_MQTT_CA_FILE":""},{"VEDASENTIO_MQTT_HOST":"localhost"}]:
+                native("ping",ok=False,overrides=overrides)
+            expect(True,"Paho rejects wrong/missing CA and wrong hostname")
+            rejected(lambda:Client(mqtt_port,folder/"wrong.pem"),ssl.SSLError,"untrusted server certificate")
+            rejected(lambda:Client(mqtt_port,None),ssl.SSLError,"missing trusted CA")
+            rejected(lambda:Client(mqtt_port,ca,server_name="wrong.invalid"),ssl.SSLError,"wrong hostname")
+            rejected(lambda:Client(mqtt_port,ca),Denied,"anonymous access")
+            rejected(lambda:Client(mqtt_port,ca,"backend","wrong"),Denied,"bad password")
+
+            log=open(folder/"backend.log","w+",encoding="utf-8")
+            process=subprocess.Popen([str(backend),"--qa-instance="+qa_id],env=env,stdout=log,stderr=log)
+            api="http://127.0.0.1:"+str(api_port)
+            def http(method,path,body=None,token=None,extra=None,expected=200):
+                headers={"Content-Type":"application/json"}
+                if token:headers["Authorization"]="Bearer "+token
+                headers.update(extra or {})
+                request=urllib.request.Request(api+path,data=json.dumps(body).encode() if body is not None else None,headers=headers,method=method)
+                try:
+                    with urllib.request.urlopen(request,timeout=45) as response:code=response.status;data=response.read()
+                except urllib.error.HTTPError as error:code=error.code;data=error.read()
+                if code!=expected:raise AssertionError(f"HTTP {method} expected {expected}, got {code}")
+                return json.loads(data) if data else None
+            wait_for(lambda:http("GET","/api/health"),"native backend")
+            user_env=dict(env,VEDASENTIO_NEW_USER_EMAIL="security@example.invalid",VEDASENTIO_NEW_USER_PASSWORD=secrets.token_hex(24),
+              VEDASENTIO_NEW_USER_FIRST_NAME="Security",VEDASENTIO_NEW_USER_LAST_NAME="QA",VEDASENTIO_NEW_USER_PHONE="+48000000000",
+              VEDASENTIO_NEW_USER_HOME_ID="home_001",VEDASENTIO_NEW_USER_ROLE="owner")
+            run([binary/("vedasentio_create_dev_user"+suffix)],env=user_env)
+            token=http("POST","/api/auth/login",{"email":"security@example.invalid","password":user_env["VEDASENTIO_NEW_USER_PASSWORD"]})["access_token"]
+            def post(path,body,expected=201,revision=None):
+                raw=secrets.token_hex(16)
+                headers={"Idempotency-Key":f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"}
+                if revision is not None:headers["If-Match"]='"'+str(revision)+'"'
+                return http("POST",path,body,token,headers,expected)
+            homes=[post("/api/homes",{"name":"Security QA "+str(i)})["id"] for i in range(2)]
+            def create_device(profile,home=homes[0]):
+                return home,post("/api/homes/"+home+"/devices",{"name":"Security QA","device_type":profile})["id"]
+            def path(identity):return "/api/homes/"+identity[0]+"/devices/"+identity[1]
+            def topic(identity):return "vedasentio/"+identity[0]+"/"+identity[1]+"/event"
+            clock=count()
+            def event(kind,value=True):
+                stamp=(datetime(2026,11,30,12,tzinfo=timezone.utc)+timedelta(seconds=next(clock))).strftime("%Y-%m-%dT%H:%M:%SZ")
+                return json.dumps({"timestamp":stamp,"event_type":kind,"value":value})
+            def credential(identity,**kwargs):return native("provision",*identity,**kwargs)
+            def device_client(c):return Client(mqtt_port,ca,c["username"],c["password"],c["username"])
+            def where(identity):return "home_id='"+identity[0]+"' AND device_id='"+identity[1]+"'"
+            def stored(identity):return int(sql("SELECT count(*) FROM sensor_events WHERE "+where(identity)+";"))
+            def state(identity):return http("GET",path(identity),token=token)
+            first=create_device("sos_button");second=create_device("door_contact",homes[1])
+            with Client(mqtt_port,ca,"admin",env["VEDASENTIO_MQTT_ADMIN_PASSWORD"],"qa_admin_policy") as admin_client:
+                expect(admin_client.subscribe("$CONTROL/dynamic-security/v1/response")<128,"private admin response ACL")
+                admin_client.control({"command":"setDefaultACLAccess","acls":[{"acltype":"publishClientReceive","allow":True}]})
+                native("provision",*first,ok=False)
+                admin_client.control({"command":"setDefaultACLAccess","acls":[{"acltype":"publishClientReceive","allow":False}]})
+            expect(True,"provisioning refuses insecure broker ACL defaults")
+            c=credential(first);other=credential(second)
+            expect(c["username"]!=other["username"] and c["password"]!=other["password"],"individual credentials")
+            expect(credential(first)==c,"idempotent replay preserves secret")
+            with device_client(c) as client:
+                expect(client.publish(topic(first),event("sos_pressed"))<128,"own topic publication accepted")
+                time.sleep(.5);expect(stored(first)==0,"paired device requires first heartbeat")
+                expect(client.publish(topic(first),event("heartbeat"))<128,"authenticated heartbeat")
+                wait_for(lambda:state(first)["lifecycle"]=="active","first heartbeat")
+                started=time.monotonic()
+                opening=json.loads(event("sos_pressed"))
+                client.publish(topic(first),json.dumps(opening));wait_for(lambda:stored(first)==1,"stored SOS")
+                expect(time.monotonic()-started<5,"healthy ingest completes within 5s QA budget")
+                older=(datetime.strptime(opening["timestamp"],"%Y-%m-%dT%H:%M:%SZ")-timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for stamp in [older,opening["timestamp"]]:
+                    stale_clear={"timestamp":stamp,"event_type":"sos_resolved","value":False}
+                    native("ingest",ok=False,payload={"topic":topic(first),"payload":stale_clear})
+                expect(stored(first)==1 and sql("SELECT count(*) FROM alarms WHERE "+where(first)+" AND status='active';")=="1","delayed or ambiguous clear cannot resolve a newer alarm")
+                expect(client.publish(topic(second),event("door_opened"))>=128,"foreign home publication denied")
+                expect(client.publish("vedasentio/"+first[0]+"/different_device/event",event("sos_pressed"))>=128,"device impersonation topic denied")
+                expect(client.publish("$CONTROL/dynamic-security/v1",'{"commands":[]}')>=128,"device admin command denied")
+                expect(client.subscribe("#")>=128,"wildcard subscribe denied")
+                expect(client.subscribe("vedasentio/+/+/event")>=128,"event subscribe denied")
+                receipt=topic(first).removesuffix("event")+"receipt"
+                expect(client.subscribe(receipt)<128,"exact own receipt subscribe allowed")
+                expect(client.subscribe(topic(second).removesuffix("event")+"receipt")>=128,"foreign receipt subscribe denied")
+                expect(client.publish(receipt,"{}")>=128,"forged receipt denied")
+                client.publish(topic(first),event("flood_cleared",False))
+                time.sleep(.5);expect(stored(first)==1,"profile mismatch not stored")
+            rejected(lambda:Client(mqtt_port,ca,c["username"],c["password"],other["username"]),Denied,"client ID impersonation denied")
+            with backend_client() as client:
+                expect(client.publish(topic(first),event("sos_resolved",False))>=128,"backend cannot forge device events")
+                expect(client.publish("$CONTROL/dynamic-security/v1",'{"commands":[]}')>=128,"backend cannot administer broker")
+            pending=create_device("sos_button")
+            for identity in [pending,("unknown_home","unknown_device"),("home_001","sos_001")]:
+                native("ingest",ok=False,payload={"topic":topic(identity),"payload":json.loads(event("heartbeat"))})
+            expect(True,"unknown/pending/legacy ingest denied")
+            concurrent_device=create_device("door_contact")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                copies=list(pool.map(lambda _:credential(concurrent_device),range(2)))
+            expect(copies[0]==copies[1],"concurrent provisioning returns same durable identity")
+            uncertain=create_device("sos_button")
+            native("provision-fail",*uncertain,ok=False)
+            expect(sql("SELECT c.state||':'||d.lifecycle||':'||d.is_active::text FROM devices d JOIN device_mqtt_credentials c ON c.home_id=d.home_id AND c.device_id=d.id WHERE c."+where(uncertain).replace(" AND device_id="," AND c.device_id=")+";")=="pending:pending:false","broker-success/DB-failure does not activate device")
+            original=sql("SELECT username||':'||secret_ciphertext FROM device_mqtt_credentials WHERE "+where(uncertain)+";")
+            repaired=credential(uncertain)
+            expect(original.startswith(repaired["username"]+":") and sql("SELECT username||':'||secret_ciphertext FROM device_mqtt_credentials WHERE "+where(uncertain)+";")==original,"uncertain operation retry preserves encrypted secret")
+            outage=create_device("door_contact")
+            docker("stop","-t","2",broker);native("provision",*outage,ok=False)
+            expect(sql("SELECT state FROM device_mqtt_credentials WHERE "+where(outage)+";")=="pending","broker outage leaves durable pending")
+            docker("start",broker);wait_for(broker_ready,"broker restart");credential(outage)
+            expect(True,"retry after real broker outage")
+            wait_for(lambda:"Subscription requested:" in (folder/"backend.log").read_text(encoding="utf-8"),"Paho SUBACK request after restart")
+            time.sleep(.3)
+            with device_client(c) as client:
+                client.publish(topic(first),event("heartbeat"));client.publish(topic(first),event("sos_pressed"))
+            wait_for(lambda:stored(first)>=2,"Paho reconnect ingest",timeout=45)
+            expect(True,"TLS automatic reconnect and resubscription")
+            active=device_client(c)
+            alarms_before=sql("SELECT count(*) FROM alarms WHERE "+where(first)+" AND status='active';")
+            result=post(path(first)+"/retire",{"reason":"QA revoke"},202,state(first)["revision"])
+            expect(result["revocation_pending"],"retire reports pending revocation")
+            native("reconcile",*first)
+            rejected(lambda:active.publish(topic(first),event("sos_resolved",False)),(ConnectionError,OSError,Denied),"active session disconnected")
+            active.close();rejected(lambda:device_client(c),Denied,"revoked credential cannot reconnect")
+            native("provision",*first,ok=False)
+            native("ingest",ok=False,payload={"topic":topic(first),"payload":json.loads(event("sos_resolved",False))})
+            expect(sql("SELECT count(*) FROM alarms WHERE "+where(first)+" AND status='active';")==alarms_before and stored(first)>=2,"retire and late clear preserve alarms/history")
+            expect(sql("SELECT state||':'||(secret_ciphertext IS NULL)::text FROM device_mqtt_credentials WHERE "+where(first)+";")=="revoked:true","revocation removes recovery secret")
+            docker("stop","-t","2",broker)
+            post(path(second)+"/retire",{"reason":"QA outage revoke"},202,state(second)["revision"])
+            native("reconcile",*second,ok=False)
+            expect(state(second)["revocation_pending"],"failed revoke remains visible")
+            docker("start",broker);wait_for(broker_ready,"revoke restart");native("reconcile",*second)
+            rejected(lambda:device_client(other),Denied,"revoke retry denies old credential")
+            expect(not state(second)["revocation_pending"],"revocation confirmed only after broker ACK")
+
+            # Transaction race: a blocked clear must recheck the committed retired row.
+            race=create_device("sos_button");rc=credential(race)
+            # A broker PUBACK does not confirm the backend has resubscribed after
+            # this second restart (clean session). Retry only the idempotent
+            # heartbeat until real ingest confirms readiness, before racing clear.
+            with device_client(rc) as client:
+                def race_ready():
+                    client.publish(topic(race),event("heartbeat"))
+                    return state(race)["lifecycle"]=="active"
+                wait_for(race_ready,"race heartbeat after reconnect")
+            with device_client(rc) as client:client.publish(topic(race),event("sos_pressed"))
+            wait_for(lambda:stored(race)==1,"race alarm")
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future=pool.submit(sql,"BEGIN; UPDATE devices SET is_active=false,lifecycle='retired',revocation_pending=true WHERE home_id='"+race[0]+"' AND id='"+race[1]+"'; SELECT pg_sleep(2); COMMIT;")
+                time.sleep(.4)
+                native("ingest",ok=False,payload={"topic":topic(race),"payload":json.loads(event("sos_resolved",False))})
+                future.result()
+            expect(stored(race)==1 and sql("SELECT count(*) FROM alarms WHERE "+where(race)+" AND status='active';")=="1","retire/clear race cannot falsely resolve alarm")
+            native("reconcile",*race)
+            profiles=[("door_contact","door_opened","door_closed"),("sos_button","sos_pressed","sos_resolved"),
+              ("flood_sensor","flood_detected","flood_cleared"),("smoke_detector","smoke_detected","smoke_cleared"),
+              ("co_detector","co_detected","co_cleared"),("gas_detector","gas_detected","gas_cleared")]
+            for profile,opened,closed in profiles:
+                identity=create_device(profile);cred=credential(identity)
+                with device_client(cred) as client:
+                    client.publish(topic(identity),event("heartbeat"))
+                    wait_for(lambda:state(identity)["lifecycle"]=="active","profile heartbeat")
+                    client.publish(topic(identity),event(opened));wait_for(lambda:stored(identity)==1,"profile open")
+                    client.publish(topic(identity),event(closed,False));wait_for(lambda:stored(identity)==2,"profile clear")
+                expect(True,"heartbeat/event compatibility "+profile)
+            write_broker("server.pem",(folder/"expired.pem").read_text())
+            docker("restart","-t","2",broker);time.sleep(1)
+            native("ping",ok=False)
+            try:
+                Client(mqtt_port,ca)
+                raise AssertionError("Expired certificate accepted.")
+            except ssl.SSLCertVerificationError as error:
+                expect(error.verify_code==10,"expired certificate rejected specifically for validity")
+            write_broker("server.pem",cert.read_text())
+            docker("restart","-t","2",broker);wait_for(broker_ready,"restored certificate")
+            process.terminate();process.wait(timeout=10);process=None
+            log.flush();log.seek(0);log_text=log.read()
+            expect(all(secret not in log_text for secret in [c["password"],other["password"],env["VEDASENTIO_MQTT_ADMIN_PASSWORD"],env["VEDASENTIO_DB_PASSWORD"]]),"no secrets in backend log")
+            expect('"event_type"' not in log_text and "Payload:" not in log_text,"no raw untrusted payload logging")
+            print("[MQTT SECURITY QA] ALL SECURITY CHECKS PASS",flush=True)
+        finally:
+            if process is not None:process.terminate();process.wait(timeout=10)
+            if log is not None:log.close()
+            for container,role in reversed(owned):
+                info=json.loads(docker("inspect",container).stdout)[0]
+                if info["Id"]!=container or info["Name"]!="/"+name+"-"+role or info["Config"]["Labels"].get("org.vedasentio.qa")!=qa_id:
+                    raise RuntimeError("Ownership mismatch; cleanup refused.")
+                docker("rm","-f",container)
+            if volume:
+                info=json.loads(docker("volume","inspect",volume).stdout)[0]
+                if info["Name"]!=name+"-config" or info["Labels"].get("org.vedasentio.qa")!=qa_id:raise RuntimeError("Volume ownership mismatch.")
+                docker("volume","rm",volume)
+            if network:
+                info=json.loads(docker("network","inspect",network).stdout)[0]
+                if info["Name"]!=name or info["Labels"].get("org.vedasentio.qa")!=qa_id:raise RuntimeError("Network ownership mismatch.")
+                docker("network","rm",network)
+            after=inventory()
+            if after!=before:
+                print("[MQTT SECURITY QA] Inventory mismatch: added="+str(len(after.keys()-before.keys()))+
+                      " removed="+str(len(before.keys()-after.keys()))+
+                      " changed="+str(sum(before[key]!=after[key] for key in before.keys()&after.keys())),flush=True)
+            expect(after==before,"existing Docker configuration and start times unchanged")
+
+if __name__=="__main__":
+    main()

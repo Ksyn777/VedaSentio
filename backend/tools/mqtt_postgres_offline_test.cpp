@@ -151,6 +151,7 @@ int main() {
 
         // Heartbeats update last_seen but do not create sensor_event rows.
         require(wait_until([&] {
+            listener.process_pending();
             auto d = device_list(db);
             return d.size() == 1 && d[0].is_online;
         }, std::chrono::seconds(25)), "Initial heartbeat did not make device online.");
@@ -160,6 +161,7 @@ int main() {
 
         // The script sends malformed JSON value here. No DB mutation allowed.
         std::this_thread::sleep_for(std::chrono::seconds(2));
+        listener.process_pending();
         require(db.get_events(HOME).empty(), "Invalid payload was saved.");
         require(device_list(db)[0].last_seen_at == original,
                 "Invalid payload changed device last_seen.");
@@ -167,6 +169,8 @@ int main() {
                 "Rejected event modified an inactive device.");
         require(alarms.get_alarms(HOME, true, 10).empty(),
                 "Rejected event created an alarm.");
+
+        std::cout << "[PG] INVALID_INPUTS_REJECTED\n";
 
         // Simulate a device that did not report for 3 minutes.
         force_device_offline(conninfo);
@@ -189,6 +193,7 @@ int main() {
 
         // Script stops broker, restarts it, then publishes another heartbeat.
         require(wait_until([&] {
+            listener.process_pending();
             auto d = device_list(db);
             auto alarms_now = alarms.get_alarms(HOME, true, 10);
             return d.size() == 1 && d[0].is_online && alarms_now.empty();
@@ -206,6 +211,7 @@ int main() {
 
         // Script publishes one door event, then checks for duplicates.
         require(wait_until([&] {
+            listener.process_pending();
             return db.get_events(HOME).size() >= 1;
         }, std::chrono::seconds(25)), "Door event was not saved after reconnect.");
 

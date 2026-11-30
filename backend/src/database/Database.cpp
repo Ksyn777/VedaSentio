@@ -1,4 +1,5 @@
 #include "Database.h"
+#include "../mqtt/MqttSecurityPolicy.h"
 
 #include <pqxx/pqxx>
 
@@ -152,9 +153,10 @@ long long Database::save_event(
 
     // Serialize the event insert against retirement of this device.
     const auto active = transaction.exec(
-        "SELECT id FROM devices WHERE home_id=$1 AND id=$2 AND is_active FOR SHARE",
+        "SELECT device_type FROM devices WHERE home_id=$1 AND id=$2 AND is_active AND NOT revocation_pending FOR SHARE",
         pqxx::params{event.home_id,event.device_id});
-    if (active.empty()) throw std::runtime_error("Device is inactive or unknown.");
+    if (active.empty() || !profile_allows_event(active[0][0].as<std::string>(),event.event_type))
+        throw std::runtime_error("Device is inactive, unknown or has an incompatible profile.");
 
     const pqxx::result result = transaction.exec(
         R"SQL(
