@@ -12,6 +12,7 @@ import '../services/auth_service.dart';
 import 'account_screen.dart';
 import 'activity_screen.dart';
 import 'alarm_history_screen.dart';
+import 'alarm_details_screen.dart';
 import 'home_details_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -42,6 +43,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   int _selectedIndex = 0;
   final _snapshots = <String, _HomeAlarmSnapshot>{};
   final _failedHomes = <String>{};
+  final _acknowledging = <(String, int)>{};
   Timer? _timer;
   bool _foreground = true;
   bool _loading = false;
@@ -74,6 +76,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     _generation++;
     _snapshots.clear();
     _failedHomes.clear();
+    _acknowledging.clear();
     _loading = false;
     _refreshRequested = false;
   }
@@ -272,20 +275,64 @@ class _DashboardScreenState extends State<DashboardScreen>
             sourceLabel: _source(entry.home, entry.alarm),
             onTap: _failedHomes.contains(entry.home.id)
                 ? null
-                : () => _openHome(context,
-                    widget.session.homes.indexOf(entry.home),
-                    alarmId: entry.alarm.id),
+                : () => _openAlarm(entry.home, entry.alarm),
           ),
         ),
       const SizedBox(height: 24),
     ];
   }
 
+  Future<void> _openAlarm(Home home, Alarm alarm) async {
+    final canAck = (home.role == 'owner' || home.role == 'caregiver') &&
+        alarm.status == 'active' &&
+        !_acknowledging.contains((home.id, alarm.id));
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlarmDetailsScreen(
+          alarm: alarm,
+          sourceLabel: _source(home, alarm),
+          onAcknowledge: canAck ? () => _acknowledge(home, alarm) : null,
+        ),
+      ),
+    );
+    if (mounted) await _refresh(afterNavigation: true);
+  }
+
+  Future<void> _acknowledge(Home home, Alarm alarm) async {
+    if (!mounted || (home.role != 'owner' && home.role != 'caregiver')) return;
+    final key = (home.id, alarm.id);
+    if (!_acknowledging.add(key)) return;
+    final generation = _generation;
+    try {
+      await widget.auth.acknowledgeAlarm(homeId: home.id, alarmId: alarm.id);
+    } on ApiException catch (error) {
+      if (!mounted || generation != _generation) return;
+      if (error.isUnauthorized) {
+        setState(_invalidate);
+        _timer?.cancel();
+        await widget.onSessionExpired();
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } catch (_) {
+      if (!mounted || generation != _generation) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nie udało się potwierdzić alarmu.')),
+      );
+    } finally {
+      if (mounted && generation == _generation) {
+        _acknowledging.remove(key);
+        await _refresh(afterNavigation: true);
+      }
+    }
+  }
+
   Future<void> _openHome(
     BuildContext context,
-    int index, {
-    int? alarmId,
-  }) async {
+    int index,
+  ) async {
     final home = widget.session.homes[index];
 
     await Navigator.of(context).push(
@@ -294,7 +341,6 @@ class _DashboardScreenState extends State<DashboardScreen>
           home: home,
           authService: widget.auth,
           onSessionExpired: widget.onSessionExpired,
-          openedAlarmId: alarmId,
         ),
       ),
     );
