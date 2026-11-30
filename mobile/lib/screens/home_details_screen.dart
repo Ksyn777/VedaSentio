@@ -739,7 +739,7 @@ class _SafetyStatusCard extends StatelessWidget {
     if (hasAlarm) {
       title = isStale ? 'ALARM — dane nieaktualne' : 'ALARM';
       message = isStale
-          ? status.message + ' Brak bieżącego połączenia z serwerem.'
+          ? '${status.message} Brak bieżącego połączenia z serwerem.'
           : status.message;
     } else if (isStale) {
       title = 'Stan niepotwierdzony';

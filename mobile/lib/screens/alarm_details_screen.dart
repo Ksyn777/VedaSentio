@@ -46,7 +46,8 @@ class AlarmDetailsScreen extends StatelessWidget {
       return 'Brak informacji';
     }
 
-    if (alarm.resolutionSource == 'sensor_event') {
+    if (alarm.resolutionSource == 'sensor_event' ||
+        alarm.resolutionSource == 'sensor') {
       return 'Zdarzenie z czujnika';
     }
 
