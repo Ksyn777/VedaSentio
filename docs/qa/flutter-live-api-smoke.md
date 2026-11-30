@@ -12,7 +12,7 @@ Refs #67, #18, #19, #21, #61. Baza: PR #62 (`3b74971`). Nie wymaga PR #58, #64 a
 
 ## Wymagania
 
-Windows 11, PowerShell 7, lokalny Docker Desktop Linux, Flutter z Windows Desktop, Visual Studio C++, CMake oraz gotowe vedasentio_backend.exe i vedasentio_create_dev_user.exe z DLL w tym samym katalogu. Dla kompilacji backendu użyj instrukcji [izolowanego QA](isolated-software-demo.md). Test może użyć istniejącego builda z #62 — nie pobieraj ponownie vcpkg ani Firebase SDK.
+Windows 11, PowerShell 7, lokalny Docker Desktop Linux, Flutter 3.44.2 (Dart 3.12.2) z Windows Desktop, Visual Studio C++, CMake oraz gotowe vedasentio_backend.exe i vedasentio_create_dev_user.exe z DLL w tym samym katalogu. Dla kompilacji backendu użyj instrukcji [izolowanego QA](isolated-software-demo.md). Test może użyć istniejącego builda z #62 — nie pobieraj ponownie vcpkg ani Firebase SDK.
 
 Porty własnego QA: PostgreSQL 127.0.0.1:15433, MQTT 127.0.0.1:28883 i API 127.0.0.1:18080. Zajęte porty przerywają start. Istniejące kontenery 1883/5433 nie są zatrzymywane ani zmieniane.
 
@@ -119,3 +119,5 @@ Testy widgetów potwierdzają, że 401 kończy sesję, 403 pozostaje odmową, ni
 Naprawiono tylko: obsługę natywnego Firebase w jawnym debug QA; izolację sesji i walidację konfiguracji; brak tłumaczenia rzeczywistego resolution_source=sensor (regresja najpierw wykazała błąd, po poprawce oba warianty sensor/sensor_event przechodzą); starą uwagę interpolacji tekstu w ekranie objętym odbiorem. Domyślna autoryzacja i push pozostają niezmienione. Generowane pliki Fluttera nie mają zmian treści.
 
 Odbiór UI: PENDING. Zrzutów UI nie wykonano. FCM/ESP32: NOT RUN. GitHub Actions oraz końcowy commit są raportowane w PR. Issue #67 pozostaje otwarte do ręcznego odbioru.
+
+CI jest przypięte do przetestowanego Flutter 3.44.2 (c9a6c48423). Pierwszy przebieg z ruchomym stable/Dart 3.14 zgłosił 17 ostrzeżeń o wycofywaniu importu Material. Migracja całego UI do nowego pakietu jest poza zakresem; nie ignorujemy tych ostrzeżeń. Nowsze SDK wymagają osobnej weryfikacji i migracji. Kompilacje i wyniki lokalne powyżej dotyczą 3.44.2.
