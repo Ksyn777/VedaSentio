@@ -134,6 +134,13 @@ void main() {
       expect(find.text(alarm.statusLabel), findsOneWidget);
       expect(find.text('Krytyczny •'), findsOneWidget);
       expect(find.text('Alarm SOS'), findsOneWidget);
+      final icon = tester.widget<Icon>(find.byIcon(
+        status == 'resolved'
+            ? Icons.check_circle_outline_rounded
+            : Icons.warning_amber_rounded,
+      ));
+      expect(icon.color, AlarmPalette.forAlarm(alarm).text);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -153,6 +160,7 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
     await tester.tap(find.text('Potwierdzanie...'));
     await tester.pump();
     expect(opens, 0);

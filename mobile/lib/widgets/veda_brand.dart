@@ -8,11 +8,14 @@ class VedaBrand extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.asset(
-            'assets/figma/vedasentio.png',
-            width: size,
-            height: size,
-            semanticLabel: 'Logo VedaSentio',
+          ClipRRect(
+            borderRadius: BorderRadius.circular(size * 0.23),
+            child: Image.asset(
+              'assets/figma/vedasentio.png',
+              width: size,
+              height: size,
+              semanticLabel: 'Logo VedaSentio',
+            ),
           ),
           if (showName) ...[
             const SizedBox(width: 12),

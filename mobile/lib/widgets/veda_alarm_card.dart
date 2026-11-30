@@ -88,14 +88,12 @@ class VedaAlarmCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     alignment: Alignment.center,
-                    child: Image.asset(
+                    child: Icon(
                       alarm.isResolved
-                          ? 'assets/figma/check.png'
-                          : 'assets/figma/alert.png',
-                      width: 23,
-                      height: 23,
+                          ? Icons.check_circle_outline_rounded
+                          : Icons.warning_amber_rounded,
+                      size: 23,
                       color: palette.text,
-                      excludeFromSemantics: true,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -162,12 +160,10 @@ class VedaAlarmCard extends StatelessWidget {
                   ),
                   if (onTap != null) ...[
                     const SizedBox(width: 8),
-                    Image.asset(
-                      'assets/figma/chevron.png',
-                      width: 18,
-                      height: 18,
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
                       color: palette.text,
-                      excludeFromSemantics: true,
                     ),
                   ],
                 ],
