@@ -90,6 +90,13 @@ class _Auth extends AuthService {
     return alarms;
   }
   @override
+  Future<({List<Alarm> alarms, Map<String, String> deviceNames})>
+      loadDashboardHome(String homeId) async => (
+        alarms: alarms.where((alarm) => alarm.isActive).toList(),
+        deviceNames: const {'sos_test': 'Przycisk SOS'},
+      );
+
+  @override
   Future<HomeDetailsData> loadHomeDetails(String homeId,
           {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
       HomeDetailsData(devices: const [
