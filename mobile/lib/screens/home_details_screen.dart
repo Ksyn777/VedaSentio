@@ -794,7 +794,11 @@ class _SafetyStatusCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               Text(
                 'STAN MONITORINGU',
@@ -805,7 +809,6 @@ class _SafetyStatusCard extends StatelessWidget {
                   letterSpacing: 1.1,
                 ),
               ),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10, vertical: 6,
