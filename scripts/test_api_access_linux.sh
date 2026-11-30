@@ -46,8 +46,10 @@ INSERT INTO homes(id,name) VALUES ('registry_legacy_ci','Legacy migration fixtur
 INSERT INTO devices(home_id,id,device_type,name,is_active) VALUES
  ('registry_legacy_ci','legacy_on','sos_button','Legacy active',true),
  ('registry_legacy_ci','legacy_off','door_contact','Legacy inactive',false);
-INSERT INTO alarms(home_id,device_id,alarm_type,severity,status)
- VALUES ('registry_legacy_ci','legacy_on','sos','critical','active');
+INSERT INTO sensor_events(topic,payload,home_id,device_id,event_type,value,device_timestamp)
+ VALUES ('vedasentio/registry_legacy_ci/legacy_on/event','{}','registry_legacy_ci','legacy_on','sos_pressed','true'::jsonb,'2026-11-30T12:00:00Z');
+INSERT INTO alarms(home_id,device_id,alarm_type,severity,status,source_event_id,last_event_id)
+ SELECT home_id,device_id,'sos','critical','active',id,id FROM sensor_events WHERE home_id='registry_legacy_ci';
 SQL
     fi
     psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
@@ -57,8 +59,8 @@ done
 
 legacy_count="$(psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
     -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" -v ON_ERROR_STOP=1 -At -c \
-    "SELECT (SELECT count(*) FROM devices WHERE home_id='registry_legacy_ci' AND lifecycle IS NULL AND revision=1 AND test_status='not_tested') +
-     (SELECT count(*) FROM alarms WHERE home_id='registry_legacy_ci' AND status='active');")"
+    "SELECT (SELECT count(*) FROM devices WHERE home_id='registry_legacy_ci' AND lifecycle IS NULL AND revision=1 AND test_status='not_tested' AND ((id='legacy_on' AND is_active) OR (id='legacy_off' AND NOT is_active))) +
+     (SELECT count(*) FROM alarms a JOIN sensor_events e ON a.source_event_id=e.id WHERE a.home_id='registry_legacy_ci' AND a.status='active' AND e.event_type='sos_pressed');")"
 test "$legacy_count" = 3
 echo "[API-CI] Legacy migration and existing alarm preserved."
 
