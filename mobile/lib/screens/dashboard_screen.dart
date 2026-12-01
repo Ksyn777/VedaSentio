@@ -8,6 +8,7 @@ import '../models/home.dart';
 import '../models/session_data.dart';
 import '../services/api_exception.dart';
 import '../widgets/veda_alarm_card.dart';
+import '../widgets/home_editor_dialog.dart';
 import '../services/auth_service.dart';
 import 'account_screen.dart';
 import 'activity_screen.dart';
@@ -21,6 +22,7 @@ class DashboardScreen extends StatefulWidget {
     required this.auth,
     required this.onLogout,
     required this.onSessionExpired,
+    this.onSessionChanged,
     super.key,
   });
 
@@ -28,6 +30,7 @@ class DashboardScreen extends StatefulWidget {
   final AuthService auth;
   final Future<void> Function() onLogout;
   final Future<void> Function() onSessionExpired;
+  final void Function(SessionData)? onSessionChanged;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -49,6 +52,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _loading = false;
   bool _refreshRequested = false;
   int _generation = 0;
+  bool _homesLoading = false;
+  bool _homeEditorOpen = false;
+  String? _homesError;
 
   @override
   void initState() {
@@ -66,6 +72,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (!identical(oldWidget.session, widget.session) ||
         !identical(oldWidget.auth, widget.auth)) {
       _invalidate();
+      _homesLoading = false;
+      _homeEditorOpen = false;
+      _homesError = null;
       _selectedIndex = 0;
       _startPolling();
       _refresh();
@@ -340,6 +349,52 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  Future<void> _refreshHomes({bool saved = false}) async {
+    if (_homesLoading || widget.onSessionChanged == null) return;
+    final session = widget.session;
+    final auth = widget.auth;
+    setState(() { _homesLoading = true; _homesError = null; });
+    bool current() => mounted && identical(widget.session, session) && identical(widget.auth, auth);
+    try {
+      final next = await auth.refreshHomeSession();
+      if (!current()) return;
+      if (next.user.id != session.user.id) throw const ApiException('Sesja uległa zmianie.');
+      widget.onSessionChanged!(next);
+    } on ApiException catch (error) {
+      if (!current()) return;
+      if (error.isUnauthorized) {
+        await widget.onSessionExpired();
+        return;
+      }
+      setState(() => _homesError = saved
+          ? 'Zapis potwierdzony, ale lista nie została odświeżona. Ponów odczyt.'
+          : 'Nie udało się odświeżyć gospodarstw. Ponów odczyt.');
+    } catch (_) {
+      if (current()) setState(() => _homesError = 'Nie udało się odświeżyć gospodarstw. Ponów odczyt.');
+    } finally {
+      if (current()) setState(() => _homesLoading = false);
+    }
+  }
+
+  Future<void> _editHome([Home? home]) async {
+    if (_homeEditorOpen || _homesLoading || _homesError != null || widget.onSessionChanged == null) return;
+    final session = widget.session;
+    final auth = widget.auth;
+    setState(() => _homeEditorOpen = true);
+    final result = await showDialog<HomeEditorResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => HomeEditorDialog(auth: auth, home: home),
+    );
+    if (!mounted || !identical(session, widget.session) || !identical(auth, widget.auth)) return;
+    setState(() => _homeEditorOpen = false);
+    if (result == HomeEditorResult.expired) {
+      await widget.onSessionExpired();
+    } else if (result != null) {
+      await _refreshHomes(saved: result == HomeEditorResult.saved);
+    }
+  }
+
   Future<void> _openHome(
     BuildContext context,
     int index,
@@ -441,6 +496,26 @@ class _DashboardScreenState extends State<DashboardScreen>
               ],
             ),
             const SizedBox(height: 14),
+            if (widget.onSessionChanged != null) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _homesLoading || _homeEditorOpen || _homesError != null ? null : () => _editHome(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Dodaj gospodarstwo'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _homesLoading || _homeEditorOpen ? null : () => _refreshHomes(),
+                    child: const Text('Odśwież gospodarstwa'),
+                  ),
+                ],
+              ),
+              if (_homesLoading) const LinearProgressIndicator(),
+              if (_homesError != null) Text(_homesError!, style: const TextStyle(color: VedaColors.warningText)),
+              const SizedBox(height: 12),
+            ],
             if (widget.session.homes.isEmpty)
               Container(
                 padding: const EdgeInsets.all(20),
@@ -537,6 +612,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     ),
                                     const SizedBox(height: 8),
                                     _homeAlarmState(home),
+                                    if (widget.onSessionChanged != null && home.role == 'owner')
+                                      TextButton(
+                                        onPressed: _homesLoading || _homeEditorOpen || _homesError != null || home.revision == null || home.revision! < 1
+                                            ? null : () => _editHome(home),
+                                        child: const Text('Edytuj nazwę'),
+                                      ),
                                     const SizedBox(height: 10),
                                     const Row(
                                       children: [

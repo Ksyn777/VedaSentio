@@ -328,6 +328,10 @@ class _AuthGateState
       auth: _auth,
       onLogout: _logout,
       onSessionExpired: _handleSessionExpired,
+      onSessionChanged: (next) {
+        if (!mounted || _session?.user.id != next.user.id || _loggingOut) return;
+        setState(() => _session = next);
+      },
     );
   }
 }
