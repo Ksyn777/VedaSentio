@@ -1,4 +1,5 @@
 import '../models/alarm.dart';
+import '../models/activity_analysis.dart';
 import '../models/device.dart';
 import '../models/home.dart';
 import '../models/home_details_data.dart';
@@ -193,6 +194,30 @@ class AuthService {
       }
 
       rethrow;
+    }
+  }
+
+  Future<ActivityAnalysisData> loadActivityAnalysis(String homeId) async {
+    final token = await _requireToken();
+    try {
+      final raw = await _api.getObject(
+        '/api/homes/${Uri.encodeComponent(homeId)}/activity-analysis',
+        token,
+      );
+      if (await _tokens.read() != token) {
+        throw const ApiException('Sesja uległa zmianie.');
+      }
+      return ActivityAnalysisData.fromJson(raw, homeId);
+    } on ApiException catch (error) {
+      if (error.isUnauthorized) {
+        if (await _tokens.read() != token) {
+          throw const ApiException('Sesja uległa zmianie.');
+        }
+        await _tokens.clear();
+      }
+      rethrow;
+    } on FormatException {
+      throw const ApiException('Nieprawidłowe dane analizy aktywności.');
     }
   }
 
