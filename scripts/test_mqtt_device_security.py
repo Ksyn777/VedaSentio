@@ -387,7 +387,9 @@ def main():
             docker("restart","-t","2",broker);wait_for(broker_ready,"restored certificate")
             process.terminate();process.wait(timeout=10);process=None
             log.flush();log.seek(0);log_text=log.read()
-            expect(all(secret not in log_text for secret in [c["password"],other["password"],env["VEDASENTIO_MQTT_ADMIN_PASSWORD"],env["VEDASENTIO_DB_PASSWORD"]]),"no secrets in backend log")
+            expect(all(secret not in log_text for secret in [c["password"],other["password"],
+                pair_credential["password"],proof,env["VEDASENTIO_MQTT_ADMIN_PASSWORD"],
+                env["VEDASENTIO_DB_PASSWORD"]]),"no secrets in backend log")
             expect('"event_type"' not in log_text and "Payload:" not in log_text,"no raw untrusted payload logging")
             print("[MQTT SECURITY QA] ALL SECURITY CHECKS PASS",flush=True)
         finally:
