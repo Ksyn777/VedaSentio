@@ -47,6 +47,9 @@ public:
         const SensorEvent& event
     ) const;
 
+    void record_activity_observation(bool stream_ready, long long stream_epoch);
+    nlohmann::json get_activity_analysis(const std::string& home_id) const;
+
     std::vector<Home> get_homes() const;
 
     std::vector<Device> get_devices(
@@ -78,4 +81,7 @@ public:
 
 private:
     std::string connection_string_;
+    // Used only by the dedicated analytics Database instance, never by HTTP readers.
+    long long activity_run_id_ = 0;
+    long long activity_last_window_ = -1;
 };

@@ -1,4 +1,5 @@
 #include "Database.h"
+#include "../activity/ActivityAnalysis.h"
 #include "../mqtt/MqttSecurityPolicy.h"
 
 #include <pqxx/pqxx>
@@ -507,4 +508,15 @@ void Database::deactivate_mobile_push_notification_token(
     );
 
     transaction.commit();
+}
+
+void Database::record_activity_observation(bool stream_ready,long long stream_epoch)
+{
+    ActivityAnalysis analysis(connection_string_,activity_run_id_,activity_last_window_);
+    analysis.tick(stream_ready,stream_epoch);
+}
+
+nlohmann::json Database::get_activity_analysis(const std::string& home_id) const
+{
+    return ActivityAnalysis::read(connection_string_,home_id);
 }

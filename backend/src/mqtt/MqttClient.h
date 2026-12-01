@@ -31,6 +31,11 @@ class MqttClient final : public virtual mqtt::callback
     ~MqttClient();
     void stop() noexcept;
     std::size_t pending_count() const;
+    long long observation_epoch() const { return observation_epoch_.load(); }
+    bool observation_ready(long long epoch) const {
+        return accepting_.load() && !stopped_.load() && !overflowed_.load() &&
+               observation_epoch_.load()==epoch && confirmed_epoch_.load()==epoch;
+    }
 
     void start(const std::string &username, const std::string &password);
 
@@ -49,6 +54,9 @@ class MqttClient final : public virtual mqtt::callback
     std::atomic<bool> accepting_{true};
     std::atomic<bool> stopped_{false};
     std::atomic<bool> overflowed_{false};
+    // Any detected gap invalidates the sampled activity window, not the alarm path.
+    std::atomic<long long> observation_epoch_{0};
+    std::atomic<long long> confirmed_epoch_{-1};
     std::deque<SensorEvent> pending_;
     static constexpr std::size_t MAX_PENDING_EVENTS = 256;
     std::string server_address_;
