@@ -20,4 +20,6 @@ CREATE TABLE activity_results (
     result JSONB NOT NULL,
     PRIMARY KEY (home_id, window_start)
 );
+CREATE INDEX activity_door_event_lookup ON sensor_events (home_id, device_id, received_at, id)
+    WHERE event_type IN ('door_opened','door_closed');
 COMMIT;

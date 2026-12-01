@@ -33,7 +33,8 @@ class MqttClient final : public virtual mqtt::callback
     std::size_t pending_count() const;
     long long observation_epoch() const { return observation_epoch_.load(); }
     bool observation_ready(long long epoch) const {
-        return observation_epoch_.load()==epoch && confirmed_epoch_.load()==epoch;
+        return accepting_.load() && !stopped_.load() && !overflowed_.load() &&
+               observation_epoch_.load()==epoch && confirmed_epoch_.load()==epoch;
     }
 
     void start(const std::string &username, const std::string &password);

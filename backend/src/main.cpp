@@ -377,6 +377,23 @@ int main()
         std::cout
             << "[VedaSentio] Waiting for structured events...\n";
 
+        // Analytics has its own database connection and cannot block the
+        // MQTT consumer or the existing alarm/status loop.
+        std::jthread activity_worker([&](std::stop_token stop) {
+            Database analysis_db(database_connection_string);
+            while (!stop.stop_requested()) {
+                try {
+                    const auto epoch = mqtt_client.observation_epoch();
+                    analysis_db.record_activity_observation(
+                        mqtt_client.observation_ready(epoch) && mqtt_client.pending_count()==0, epoch);
+                } catch (...) {
+                    std::cerr << "[ACTIVITY] Analysis unavailable; missing observation is unknown.\n";
+                }
+                for (int i=0; i<10 && !stop.stop_requested(); ++i)
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        });
+
         auto last_device_status_check =
             std::chrono::steady_clock::now() -
             std::chrono::seconds(
@@ -412,12 +429,6 @@ int main()
                     push_notifications.get()
                 );
 
-                try {
-                    const auto epoch = mqtt_client.observation_epoch();
-                    database.record_activity_observation(mqtt_client.observation_ready(epoch) && mqtt_client.pending_count()==0, epoch);
-                } catch (...) {
-                    std::cerr << "[ACTIVITY] Analysis unavailable; missing observation is unknown.\n";
-                }
                 last_device_status_check =
                     now;
             }

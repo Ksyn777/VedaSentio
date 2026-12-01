@@ -81,7 +81,7 @@ public:
 
 private:
     std::string connection_string_;
-    // Used only by the owning backend loop, never by HTTP readers.
+    // Used only by the dedicated analytics Database instance, never by HTTP readers.
     long long activity_run_id_ = 0;
     long long activity_last_window_ = -1;
 };

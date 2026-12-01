@@ -15,7 +15,7 @@ public:
         : conninfo_(std::move(connection_string) + " connect_timeout=2"),
           run_id_(run_id), last_window_(last_window) {}
 
-    // Called from the existing periodic loop, never from the MQTT callback.
+    // Called by the single lightweight analytics thread, never the MQTT callback.
     void tick(bool stream_ready, long long stream_epoch) {
         pqxx::connection conn(conninfo_);
         long long start;
