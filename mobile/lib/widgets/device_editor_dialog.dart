@@ -87,11 +87,13 @@ class _DeviceEditorDialogState extends State<DeviceEditorDialog> {
         }
       });
     } catch (_) {
-      if (mounted) setState(() {
-        _uncertain = true;
-        _refresh = widget.device != null;
-        _error = 'Nie potwierdzono zapisu. Sprawdź listę urządzeń.';
-      });
+      if (mounted) {
+        setState(() {
+          _uncertain = true;
+          _refresh = widget.device != null;
+          _error = 'Nie potwierdzono zapisu. Sprawdź listę urządzeń.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
