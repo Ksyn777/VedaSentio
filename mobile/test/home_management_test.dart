@@ -189,10 +189,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.homes.single.name, 'Dom B');
     expect(auth.reads, 1);
-    await tester.scrollUntilVisible(find.text('Edytuj nazwę'), 180,
+    final editButton = find.widgetWithText(TextButton, 'Edytuj nazwę');
+    await tester.scrollUntilVisible(editButton, 180,
         scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('Edytuj nazwę'));
+    // A lazily built button may still be clipped by the bottom navigation.
+    await Scrollable.ensureVisible(tester.element(editButton), alignment: 0.5);
     await tester.pumpAndSettle();
+    expect(editButton.hitTestable(), findsOneWidget);
+    expect(tester.widget<TextButton>(editButton).onPressed, isNotNull);
+    await tester.tap(editButton.hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeEditorDialog), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), 'Dom C');
     await tester.tap(find.text('Zapisz'));
     await tester.pumpAndSettle();
