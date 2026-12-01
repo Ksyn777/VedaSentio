@@ -252,3 +252,5 @@ target_link_libraries(vedasentio_mqtt_security_probe PRIVATE vedasentio_mqtt_sec
 
 add_executable(vedasentio_activity_profile_test tools/activity_profile_test.cpp)
 add_test(NAME activity_profile COMMAND vedasentio_activity_profile_test)
+
+add_executable(vedasentio_activity_experiment tools/activity_experiment.cpp)
