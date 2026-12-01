@@ -1,5 +1,7 @@
 # #72 — kontrakt cyklu życia IoT v1
 
+**Aktualizacja #77:** obowiązujące dodatkowe typy PIR, temperatury i wilgotności oraz jednostki wartości liczbowych opisuje [kontrakt profili](../qa/sensor-profiles.md). Poniższe założenia #72 zachowano jako projekt historyczny; parowanie lokalne opisuje #75.
+
 Projekt kontraktu, nie zaimplementowane endpointy. [ADR](adr-072-central-iot.md) · [OpenAPI](iot-api-v1.json) · [model zagrożeń](iot-threat-model.md). Existing routes GET /api/homes, /devices, /events, /alarms and POST acknowledge remain compatible. New routes are additive. Existing access checks and JWT remain mandatory.
 
 ## 1. Dane, uprawnienia, stany
