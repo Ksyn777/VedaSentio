@@ -1,7 +1,5 @@
-#ifndef EVENT_PUBLISHER_H
-#define EVENT_PUBLISHER_H
+#pragma once
+#include "FirmwareCore.h"
 
-void updateHeartbeat();
-bool sendDoorEvent(bool doorOpen);
-
-#endif
+bool publishHeartbeat(const firmware::Config& config);
+bool sendDoorEvent(const firmware::Config& config, bool doorOpen);

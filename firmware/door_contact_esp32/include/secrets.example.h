@@ -1,14 +1,17 @@
 #pragma once
+#include "FirmwareCore.h"
 
-// Copy this file to secrets.h and replace the example values locally.
-// Never commit secrets.h.
-
-const char* WIFI_SSID = "CHANGE_ME";
-const char* WIFI_PASSWORD = "CHANGE_ME";
-
-const char* mqtt_server = "192.168.1.100";
-const int mqtt_port = 1883;
-
-const char* client_id = "door_001";
-const char* mqtt_user = "CHANGE_ME";
-const char* mqtt_password = "CHANGE_ME";
+// Copy to ignored include/secrets.h. Fill locally, then flash over USB.
+// This example intentionally cannot connect.
+static const firmware::Config firmwareConfig{
+    "CHANGE_ME", // Wi-Fi SSID
+    "CHANGE_ME", // Wi-Fi password
+    "broker.example.invalid", // DNS name matching the TLS certificate
+    8883,
+    "CHANGE_ME", // CA certificate PEM, not the private key
+    "home_CHANGE_ME",
+    "device_CHANGE_ME",
+    "CHANGE_ME", // MQTT username (also client ID, from local claim)
+    "CHANGE_ME", // MQTT password from local claim
+    19 // GPIO for existing dry-contact input
+};
