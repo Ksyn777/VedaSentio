@@ -128,6 +128,7 @@ void MqttClient::connection_lost(
     const std::string& cause
 )
 {
+    ++observation_epoch_;
     std::cerr
         << "[MQTT] Connection lost";
 
@@ -185,7 +186,10 @@ void MqttClient::process_pending()
         }
         try
         {
+            const auto epoch = observation_epoch_.load();
             const auto alarm = alarms_.ingest_event(event, mqtt_plaintext_qa());
+            if (event.event_type == "heartbeat" && observation_epoch_.load()==epoch)
+                confirmed_epoch_.store(epoch);
             if (alarm && push_notifications_)
             {
                 try
@@ -200,6 +204,7 @@ void MqttClient::process_pending()
         }
         catch (...)
         {
+            ++observation_epoch_;
             std::cerr << "[EVENT] Invalid or unauthorized event rejected, or storage unavailable.\n";
         }
     }

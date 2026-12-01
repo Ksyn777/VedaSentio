@@ -249,3 +249,6 @@ target_link_libraries(vedasentio_backend PRIVATE vedasentio_mqtt_security)
 add_executable(vedasentio_mqtt_security_probe tools/mqtt_security_probe.cpp src/alarms/AlarmRepository.cpp)
 target_compile_definitions(vedasentio_mqtt_security_probe PRIVATE PAHO_MQTTPP_IMPORTS)
 target_link_libraries(vedasentio_mqtt_security_probe PRIVATE vedasentio_mqtt_security vedasentio_event_parser)
+
+add_executable(vedasentio_activity_profile_test tools/activity_profile_test.cpp)
+add_test(NAME activity_profile COMMAND vedasentio_activity_profile_test)

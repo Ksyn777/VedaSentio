@@ -47,6 +47,8 @@ public:
         const SensorEvent& event
     ) const;
 
+    nlohmann::json get_activity_analysis(const std::string& home_id) const;
+
     std::vector<Home> get_homes() const;
 
     std::vector<Device> get_devices(

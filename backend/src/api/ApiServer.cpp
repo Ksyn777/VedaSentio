@@ -1017,6 +1017,19 @@ void ApiServer::start(
         }
     });
 
+    server.Get(R"(/api/homes/([^/]+)/activity-analysis)",[this](const auto& req,auto& res){
+        const auto user=authenticated_user(req,res,users_,jwt_);
+        if (!user) return;
+        try {
+            const auto home=req.matches[1].str();
+            if (!registry_id(home)) { send_json(res,{{"error","Invalid resource ID."}},400); return; }
+            if (!require_home_access(*user,home,res,users_)) return;
+            send_json(res,database_.get_activity_analysis(home));
+        } catch (...) {
+            send_json(res,{{"error","Activity analysis unavailable."}},503);
+        }
+    });
+
     server.Get(
         R"(/api/homes/([^/]+)/events)",
         [this](
