@@ -35,6 +35,8 @@ jobs:
         run: bash scripts/build_mqtt_security_linux.sh "$RUNNER_TEMP/vs74-bin"
       - name: Real TLS, ACL, lifecycle, failure and race acceptance
         run: python3 scripts/test_mqtt_device_security.py --confirm-isolated --binary-directory "$RUNNER_TEMP/vs74-bin" --report "$RUNNER_TEMP/software-e2e.json"
+      - name: Disposable lab startup and cleanup
+        run: python3 scripts/test_mqtt_device_security.py --confirm-isolated --binary-directory "$RUNNER_TEMP/vs74-bin" --lab-smoke
       - name: Save software acceptance evidence
         uses: actions/upload-artifact@v4
         with:
