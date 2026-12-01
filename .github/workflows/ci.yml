@@ -145,6 +145,7 @@ jobs:
         run: |
           flutter test
           flutter test test/qa_push_configuration_test.dart --dart-define=VEDASENTIO_QA_DISABLE_PUSH=true --dart-define=VEDASENTIO_API_BASE_URL=http://127.0.0.1:18080
+          flutter test test/qa_push_configuration_test.dart --dart-define=VEDASENTIO_LAB_PUSH=true --dart-define=VEDASENTIO_API_BASE_URL=http://127.0.0.1:18080
 
   firmware:
     name: ESP32 firmware

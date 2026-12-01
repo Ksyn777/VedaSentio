@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/auth_gate.dart';
+import 'config/app_config.dart';
 import 'theme/veda_theme.dart';
 
 class VedaSentioApp extends StatelessWidget {
@@ -16,7 +17,13 @@ class VedaSentioApp extends StatelessWidget {
         child: Center(
             child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
-          child: child!,
+          child: AppConfig.labPush
+              ? Banner(
+                  message: 'TEST FCM',
+                  location: BannerLocation.topEnd,
+                  child: child!,
+                )
+              : child!,
         )),
       ),
       home: const AuthGate(),
