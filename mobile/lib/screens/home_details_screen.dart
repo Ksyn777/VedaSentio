@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/veda_theme.dart';
 import '../widgets/veda_alarm_card.dart';
+import '../widgets/activity_analysis_section.dart';
 import 'alarm_details_screen.dart';
 
 import '../models/alarm.dart';
@@ -52,6 +53,7 @@ class _HomeDetailsScreenState
   int? _acknowledgingAlarmId;
   String? _errorMessage;
   DateTime? _lastUpdatedAt;
+  int _activityRefreshRevision = 0;
 
   bool get _canManageAlarms =>
       widget.home.role == 'owner' ||
@@ -172,10 +174,15 @@ class _HomeDetailsScreenState
     }
   }
 
-  Future<void> _manualRefresh() {
-    return _load(
-      showLoading: _data == null,
-    );
+  Future<void> _manualRefresh() async {
+    await _load(showLoading: _data == null);
+    if (mounted) setState(() => ++_activityRefreshRevision);
+  }
+
+  Future<void> _activitySessionExpired() async {
+    await widget.onSessionExpired();
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   Future<void> _acknowledge(
@@ -598,6 +605,15 @@ class _HomeDetailsScreenState
         const SizedBox(
           height: 22,
         ),
+        ActivityAnalysisSection(
+          key: ValueKey('activity-${widget.home.id}'),
+          homeId: widget.home.id,
+          authService: widget.authService,
+          onSessionExpired: _activitySessionExpired,
+          refreshRevision: _activityRefreshRevision,
+          available: _errorMessage == null,
+        ),
+        const SizedBox(height: 22),
         const _SectionTitle(
           title: 'Urządzenia',
         ),
