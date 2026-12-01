@@ -1,14 +1,10 @@
-#ifndef NETWORK_MANAGER_H
-#define NETWORK_MANAGER_H
-
+#pragma once
 #include <PubSubClient.h>
+#include "FirmwareCore.h"
 
-void initNetwork();
+// Only the network task may call these functions.
+void initNetwork(const firmware::Config& config);
 void updateNetwork();
-
 bool isWifiConnected();
 bool isMqttConnected();
-
 PubSubClient& getMqttClient();
-
-#endif

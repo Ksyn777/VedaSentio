@@ -1,66 +1,31 @@
 #include "TimeService.h"
-
 #include <time.h>
-
 #include "NetworkManager.h"
 
 namespace {
-const char* NTP_SERVER = "pl.pool.ntp.org";
-const char* TIME_ZONE = "CET-1CEST,M3.5.0,M10.5.0/3";
-
-bool synchronized = false;
-unsigned long lastSyncAttempt = 0;
-
-constexpr unsigned long TIME_RETRY_INTERVAL = 10000;
-
-bool synchronizeTime() {
-  if (!isWifiConnected()) {
-    return false;
-  }
-
-  configTzTime(TIME_ZONE, NTP_SERVER);
-
-  struct tm timeInfo;
-  if (!getLocalTime(&timeInfo, 5000)) {
-    Serial.println("[TIME] Synchronizacja NTP nieudana.");
-    return false;
-  }
-
-  Serial.println("[TIME] Zegar zsynchronizowany z NTP.");
-  return true;
-}
-}
-
-void updateTimeSynchronization() {
-  if (synchronized || !isWifiConnected()) {
-    return;
-  }
-
-  const unsigned long now = millis();
-
-  if (lastSyncAttempt != 0 && now - lastSyncAttempt < TIME_RETRY_INTERVAL) {
-    return;
-  }
-
-  lastSyncAttempt = now;
-  synchronized = synchronizeTime();
+bool requested = false;
+uint32_t last_request = 0;
 }
 
 bool isTimeSynchronized() {
-  return synchronized;
+    // Sanity check, not proof of trusted NTP. TLS still checks cert validity.
+    return time(nullptr) >= 1704067200;
+}
+
+void updateTimeSynchronization() {
+    if (!isWifiConnected() || isTimeSynchronized()) return;
+    const uint32_t now = millis();
+    if (!requested || now - last_request >= 15000U) {
+        requested = true;
+        last_request = now;
+        configTime(0, 0, "pl.pool.ntp.org", "pool.ntp.org");
+    }
 }
 
 bool getUtcTimestamp(char* buffer, size_t bufferSize) {
-  time_t now;
-  time(&now);
-
-  // 2024-01-01T00:00:00Z - ochrona przed uzyciem niezainicjalizowanego zegara.
-  if (now < 1704067200) {
-    return false;
-  }
-
-  struct tm timeInfo;
-  gmtime_r(&now, &timeInfo);
-
-  return strftime(buffer, bufferSize, "%Y-%m-%dT%H:%M:%SZ", &timeInfo) != 0;
+    const time_t now = time(nullptr);
+    if (now < 1704067200) return false;
+    struct tm utc;
+    if (!gmtime_r(&now, &utc)) return false;
+    return strftime(buffer, bufferSize, "%Y-%m-%dT%H:%M:%SZ", &utc) != 0;
 }
