@@ -68,13 +68,14 @@ def main():
     mode.add_argument("--lab-smoke",action="store_true",help="Non-interactive loopback startup check.")
     parser.add_argument("--lan-ip",help="Explicit private host IPv4 for MQTT/TLS only.")
     parser.add_argument("--broker-name",help="Local DNS name resolving to --lan-ip.")
+    parser.add_argument("--mqtt-port",type=int,help="Preselected free host MQTT/TLS port for LAN firewall.")
     parser.add_argument("--confirm-lan-firewall",action="store_true")
     parser.add_argument("--ca-out",type=Path,help="New public CA file outside the repository.")
     args=parser.parse_args()
     lab=args.lab or args.lab_smoke
     if lab and args.report is not None:
         raise RuntimeError("Interactive/startup modes do not produce SOFTWARE E2E reports.")
-    if not args.lab and (args.lan_ip or args.broker_name or args.confirm_lan_firewall or args.ca_out):
+    if not args.lab and (args.lan_ip or args.broker_name or args.mqtt_port is not None or args.confirm_lan_firewall or args.ca_out):
         raise RuntimeError("LAN/CA options require interactive --lab.")
     if args.lab and (not sys.stdin.isatty() or not sys.stderr.isatty()):
         raise RuntimeError("Interactive lab needs a real terminal.")
@@ -88,20 +89,21 @@ def main():
         lan=ipaddress.IPv4Address(args.lan_ip)
         private=any(lan in ipaddress.IPv4Network(net) for net in
                     ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
-        if not private or not args.confirm_lan_firewall or not args.ca_out:
-            raise RuntimeError("LAN requires RFC1918 IPv4, explicit firewall confirmation and CA export.")
+        if not private or not args.confirm_lan_firewall or not args.ca_out or args.mqtt_port is None:
+            raise RuntimeError("LAN requires RFC1918 IPv4, fixed MQTT port, explicit firewall confirmation and CA export.")
+        if not 1024<=args.mqtt_port<=65535:
+            raise RuntimeError("Choose a non-privileged TCP port (1024-65535).")
         if not args.broker_name or len(args.broker_name)>253 or not all(
                 re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",label)
                 for label in args.broker_name.split(".")):
             raise RuntimeError("A valid local DNS broker name is required.")
-        if not any(row[4][0]==str(lan) for row in
-                   socket.getaddrinfo(args.broker_name,None,socket.AF_INET)):
+        if {row[4][0] for row in socket.getaddrinfo(args.broker_name,None,socket.AF_INET)}!={str(lan)}:
             raise RuntimeError("Local DNS name must resolve to the selected host IP.")
         args.lan_ip=str(lan)
         with socket.socket() as check:
             check.bind((args.lan_ip,0))
-    elif args.broker_name or args.confirm_lan_firewall:
-        raise RuntimeError("Broker name/firewall confirmation require --lan-ip.")
+    elif args.broker_name or args.confirm_lan_firewall or args.mqtt_port is not None:
+        raise RuntimeError("Broker name, fixed MQTT port and firewall confirmation require --lan-ip.")
     lab_password=None
     if args.lab:
         lab_password=getpass.getpass("Password for lab@example.invalid (at least 12 characters): ")
@@ -109,7 +111,6 @@ def main():
             raise RuntimeError("Invalid lab password.")
     if args.report is not None and (args.report.exists() or not args.report.parent.is_dir()):
         raise RuntimeError("Report must be a new file in an existing directory.")
-    if not args.confirm_isolated:raise RuntimeError("Explicit QA confirmation required.")
     if any(os.environ.get(k) for k in ("DOCKER_HOST","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH")):
         raise RuntimeError("Docker endpoint overrides forbidden.")
     endpoint=docker("context","inspect",docker("context","show").stdout.strip(),"--format","{{.Endpoints.docker.Host}}").stdout.strip()
@@ -120,13 +121,15 @@ def main():
     if not backend.is_file() or not probe.is_file():raise RuntimeError("Build backend and security probe first.")
     openssl=shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
     before=inventory();qa_id=secrets.token_hex(6);name="vsqa-"+qa_id;db_name="vs74_"+qa_id
-    db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
+    mqtt_port=args.mqtt_port if args.lan_ip else free_port()
+    db_port,api_port=free_port(),free_port()
     while len({db_port,mqtt_port,api_port})!=3:
-        db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
+        db_port,api_port=free_port(),free_port()
     mqtt_publish=["-p",f"127.0.0.1:{mqtt_port}:8883"]
     if args.lan_ip:
-        with socket.socket() as check:
-            check.bind((args.lan_ip,mqtt_port))
+        for bind_ip in ("127.0.0.1",args.lan_ip):
+            with socket.socket() as check:
+                check.bind((bind_ip,mqtt_port))
         mqtt_publish += ["-p",f"{args.lan_ip}:{mqtt_port}:8883"]
     owned=[];network=None;volume=None;process=None;log=None
     scenarios=[]
@@ -233,13 +236,14 @@ def main():
             log=open(folder/"backend.log","w+",encoding="utf-8")
             process=subprocess.Popen([str(backend),"--qa-instance="+qa_id],env=env,stdout=log,stderr=log)
             api="http://127.0.0.1:"+str(api_port)
+            local_http=urllib.request.build_opener(urllib.request.ProxyHandler({}))
             def http(method,path,body=None,token=None,extra=None,expected=200):
                 headers={"Content-Type":"application/json"}
                 if token:headers["Authorization"]="Bearer "+token
                 headers.update(extra or {})
                 request=urllib.request.Request(api+path,data=json.dumps(body).encode() if body is not None else None,headers=headers,method=method)
                 try:
-                    with urllib.request.urlopen(request,timeout=45) as response:code=response.status;data=response.read()
+                    with local_http.open(request,timeout=45) as response:code=response.status;data=response.read()
                 except urllib.error.HTTPError as error:code=error.code;data=error.read()
                 if code!=expected:raise AssertionError(f"HTTP {method} expected {expected}, got {code}")
                 return json.loads(data) if data else None
