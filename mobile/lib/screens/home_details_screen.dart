@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../theme/veda_theme.dart';
 import '../widgets/veda_alarm_card.dart';
 import '../widgets/activity_analysis_section.dart';
+import '../widgets/device_editor_dialog.dart';
+import '../widgets/device_pairing_dialog.dart';
+import '../utils/registry_request_key.dart';
 import 'alarm_details_screen.dart';
 
 import '../models/alarm.dart';
@@ -54,6 +57,9 @@ class _HomeDetailsScreenState
   String? _errorMessage;
   DateTime? _lastUpdatedAt;
   int _activityRefreshRevision = 0;
+  bool _deviceActionBusy = false;
+
+  bool get _canManageDevices => widget.home.role == 'owner' && _errorMessage == null && !_deviceActionBusy;
 
   bool get _canManageAlarms =>
       widget.home.role == 'owner' ||
@@ -183,6 +189,81 @@ class _HomeDetailsScreenState
     await widget.onSessionExpired();
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  Future<void> _refreshAfterDeviceWrite() async {
+    final running = _ongoingLoad;
+    if (running != null) await running;
+    if (mounted) await _load(showLoading: false);
+  }
+
+  Future<void> _showDeviceDialog({Device? device, bool pairing = false}) async {
+    if (!_canManageDevices) return;
+    setState(() => _deviceActionBusy = true);
+    try {
+      final result = await showDialog<DeviceEditorResult>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => pairing
+            ? DevicePairingDialog(auth: widget.authService, home: widget.home, device: device!)
+            : DeviceEditorDialog(auth: widget.authService, home: widget.home, device: device),
+      );
+      if (!mounted) return;
+      if (result == DeviceEditorResult.expired) {
+        await _activitySessionExpired();
+      } else if (result == DeviceEditorResult.refresh) {
+        await _refreshAfterDeviceWrite();
+      }
+    } finally {
+      if (mounted) setState(() => _deviceActionBusy = false);
+    }
+  }
+
+  Future<void> _retireDevice(Device device) async {
+    if (!_canManageDevices) return;
+    setState(() => _deviceActionBusy = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Wycofać czujnik?'),
+          content: const Text('Urządzenie przestanie przesyłać zdarzenia. '
+            'Historia i niezakończone alarmy pozostaną. '
+            'Cofnięcie dostępu MQTT może wymagać ponowienia przez serwer.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Anuluj')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Wycofaj')),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || _errorMessage != null) return;
+      final retired = await widget.authService.retireDevice(widget.home, device, registryRequestKey());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        retired.revocationPending
+            ? 'Wycofano czujnik. Oczekiwanie na cofnięcie dostępu MQTT.'
+            : 'Wycofano czujnik.',
+      )));
+      await _refreshAfterDeviceWrite();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.isUnauthorized) {
+        await _activitySessionExpired();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(
+          'Nie potwierdzono wycofania. Sprawdź aktualny stan urządzenia.',
+        )));
+        await _refreshAfterDeviceWrite();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(
+        'Nie potwierdzono wycofania. Sprawdź aktualny stan urządzenia.',
+      )));
+      await _refreshAfterDeviceWrite();
+    } finally {
+      if (mounted) setState(() => _deviceActionBusy = false);
+    }
   }
 
   Future<void> _acknowledge(
@@ -620,6 +701,13 @@ class _HomeDetailsScreenState
         const SizedBox(
           height: 10,
         ),
+        if (widget.home.role == 'owner') ...[
+          FilledButton.icon(
+            onPressed: _canManageDevices ? () => _showDeviceDialog() : null,
+            icon: const Icon(Icons.add), label: const Text('Dodaj czujnik'),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (data.devices.isEmpty)
           const _SimpleInfoCard(
             icon: Icons.sensors_off_outlined,
@@ -633,7 +721,13 @@ class _HomeDetailsScreenState
 
               String statusText;
 
-              if (!device.isActive) {
+              if (device.lifecycle == 'pending') {
+                statusText = 'Oczekuje na parowanie';
+              } else if (device.lifecycle == 'paired' && !device.isActive) {
+                statusText = 'Sparowano — oczekuje na heartbeat';
+              } else if (device.lifecycle == 'retired') {
+                statusText = device.revocationPending ? 'Wycofano — cofanie dostępu MQTT' : 'Wycofano';
+              } else if (!device.isActive) {
                 statusText = 'Urządzenie nieaktywne';
               } else if (!device.isOnline) {
                 statusText = 'Offline';
@@ -655,16 +749,42 @@ class _HomeDetailsScreenState
                 padding: const EdgeInsets.only(
                   bottom: 10,
                 ),
-                child: _DeviceCard(
-                  icon: _deviceIcon(device),
-                  name: device.name.isEmpty
-                      ? device.displayType
-                      : device.name,
-                  deviceId: device.id,
-                  statusText: statusText,
-                  lastSeenText: lastSeenText,
-                  isActive: device.isActive,
-                  isOnline: device.isOnline,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _DeviceCard(
+                      icon: _deviceIcon(device),
+                      name: device.name.isEmpty ? device.displayType : device.name,
+                      deviceId: device.id,
+                      statusText: statusText,
+                      lastSeenText: lastSeenText,
+                      isActive: device.isActive,
+                      isOnline: device.isOnline,
+                      description: device.room.isEmpty ? device.displayType
+                          : '${device.displayType} • ${device.room}',
+                    ),
+                    if (widget.home.role == 'owner' &&
+                        device.homeId == widget.home.id &&
+                        device.revision != null && device.revision! > 0 &&
+                        device.lifecycle != 'retired')
+                      Wrap(
+                        children: [
+                          if (device.lifecycle == 'pending')
+                            TextButton(
+                              onPressed: _canManageDevices ? () => _showDeviceDialog(device: device, pairing: true) : null,
+                              child: const Text('Paruj'),
+                            ),
+                          TextButton(
+                            onPressed: _canManageDevices ? () => _showDeviceDialog(device: device) : null,
+                            child: const Text('Edytuj czujnik'),
+                          ),
+                          TextButton(
+                            onPressed: _canManageDevices ? () => _retireDevice(device) : null,
+                            child: const Text('Wycofaj czujnik'),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               );
             },
@@ -1180,6 +1300,7 @@ class _DeviceCard extends StatelessWidget {
     required this.lastSeenText,
     required this.isActive,
     required this.isOnline,
+    required this.description,
   });
 
   final IconData icon;
@@ -1189,6 +1310,7 @@ class _DeviceCard extends StatelessWidget {
   final String lastSeenText;
   final bool isActive;
   final bool isOnline;
+  final String description;
 
   @override
   Widget build(
@@ -1240,6 +1362,7 @@ class _DeviceCard extends StatelessWidget {
                 const SizedBox(
                   height: 4,
                 ),
+                Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
                 Text(
                   statusText,
                   style: TextStyle(
