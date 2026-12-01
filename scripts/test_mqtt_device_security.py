@@ -58,7 +58,10 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--confirm-isolated",action="store_true")
     parser.add_argument("--binary-directory",required=True,type=Path)
+    parser.add_argument("--report",type=Path,help="New JSON report file; written only after successful cleanup.")
     args=parser.parse_args()
+    if args.report is not None and (args.report.exists() or not args.report.parent.is_dir()):
+        raise RuntimeError("Report must be a new file in an existing directory.")
     if not args.confirm_isolated:raise RuntimeError("Explicit QA confirmation required.")
     if any(os.environ.get(k) for k in ("DOCKER_HOST","DOCKER_TLS_VERIFY","DOCKER_CERT_PATH")):
         raise RuntimeError("Docker endpoint overrides forbidden.")
@@ -72,6 +75,7 @@ def main():
     before=inventory();qa_id=secrets.token_hex(6);name="vsqa-"+qa_id;db_name="vs74_"+qa_id
     db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
     owned=[];network=None;volume=None;process=None;log=None
+    scenarios=[]
     print("[MQTT SECURITY QA] ID "+qa_id,flush=True)
     with tempfile.TemporaryDirectory(prefix="vedasentio-74-") as temp:
         folder=Path(temp)
@@ -364,42 +368,146 @@ def main():
                 future.result()
             expect(stored(race)==1 and sql("SELECT count(*) FROM alarms WHERE "+where(race)+" AND status='active';")=="1","retire/clear race cannot falsely resolve alarm")
             native("reconcile",*race)
-            profiles=[("door_contact","door_opened","door_closed"),("sos_button","sos_pressed","sos_resolved"),
-              ("flood_sensor","flood_detected","flood_cleared"),("smoke_detector","smoke_detected","smoke_cleared"),
-              ("co_detector","co_detected","co_cleared"),("gas_detector","gas_detected","gas_cleared"),
-              ("pir_sensor","motion_detected","motion_cleared")]
-            for profile,opened,closed in profiles:
-                identity=create_device(profile);cred=credential(identity)
+            # #78: one reusable SOFTWARE E2E scenario runner. No direct
+            # provisioning or inserted device rows for the demonstration.
+            def paired_device(profile,home):
+                identity=create_device(profile,home)
+                expect(state(identity)["lifecycle"]=="pending","registered "+profile)
+                code=http("POST",path(identity)+"/pairing",{},token,expected=201)["pairing_secret"]
+                claim_url="/api/local/pairing/"+identity[0]+"/"+identity[1]+"/claim"
+                cred=http("POST",claim_url,{"pairing_secret":code})
+                http("POST",claim_url,{"pairing_secret":code},expected=409)
+                paired_state=state(identity)
+                expect(paired_state["lifecycle"]=="paired" and not paired_state["is_online"],
+                       "claim before heartbeat "+profile)
+                expect(cred["username"]==cred["client_id"],"claim identity "+profile)
+                return identity,cred
+
+            def latest_event(identity,kind,value):
+                result=http("GET",path(identity)+"/latest",token=token)
+                expect(result["home_id"]==identity[0] and result["device_id"]==identity[1]
+                       and result["event_type"]==kind and result["value"]==value,
+                       "REST latest "+kind)
+                expect(type(result["value"]) is type(value),"REST preserves value type "+kind)
+                return result["id"]
+
+            def alarm_for(identity,kind,status):
+                rows=http("GET","/api/homes/"+identity[0]+"/alarms?limit=500",token=token)
+                return next((row for row in rows if row["device_id"]==identity[1]
+                             and row["alarm_type"]==kind and row["status"]==status),None)
+
+            def publish_checked(client,identity,kind,value=True):
+                expect(client.publish(topic(identity),event(kind,value))<128,
+                       "TLS publication "+kind)
+
+            def heartbeat(client,identity):
+                def observed():
+                    publish_checked(client,identity,"heartbeat")
+                    current=state(identity)
+                    return current["lifecycle"]=="active" and current["is_online"]
+                wait_for(observed,"real heartbeat")
+
+            profiles=[
+                ("door_contact","door_opened","door_closed",None),
+                ("sos_button","sos_pressed","sos_resolved","sos"),
+                ("flood_sensor","flood_detected","flood_cleared","flood"),
+                ("smoke_detector","smoke_detected","smoke_cleared","smoke"),
+                ("co_detector","co_detected","co_cleared","co"),
+                ("gas_detector","gas_detected","gas_cleared","gas"),
+                ("pir_sensor","motion_detected","motion_cleared",None),
+            ]
+            door_identity=None;door_cred=None;door_record=None
+            for index,(profile,opened,closed,alarm_kind) in enumerate(profiles):
+                identity,cred=paired_device(profile,homes[index%2])
+                report={"profile":profile,"home_id":identity[0],"device_id":identity[1],
+                        "event_ids":[],"alarm_ids":[],"provenance":"synthetic_software"}
                 with device_client(cred) as client:
-                    client.publish(topic(identity),event("heartbeat"))
-                    wait_for(lambda:state(identity)["lifecycle"]=="active","profile heartbeat")
-                    client.publish(topic(identity),event(opened));wait_for(lambda:stored(identity)==1,"profile open")
-                    client.publish(topic(identity),event(closed,False));wait_for(lambda:stored(identity)==2,"profile clear")
-                expect(True,"heartbeat/event compatibility "+profile)
-            # Numeric telemetry uses real TLS, registry, JSONB, API; no fabricated alarm.
-            for profile,kind,value,invalid in [
+                    heartbeat(client,identity)
+                    publish_checked(client,identity,opened)
+                    wait_for(lambda:stored(identity)==1,"profile open")
+                    report["event_ids"].append(latest_event(identity,opened,True))
+                    if alarm_kind:
+                        alarm=wait_for(lambda:alarm_for(identity,alarm_kind,"active"),"alarm open")
+                        alarm_id=alarm["id"]
+                        expected_severity="warning" if alarm_kind=="flood" else "critical"
+                        expect(alarm["severity"]==expected_severity,"alarm severity "+profile)
+                        ack_path="/api/homes/"+identity[0]+"/alarms/"+str(alarm_id)+"/acknowledge"
+                        http("POST",ack_path,{},foreign_token,expected=403)
+                        ack=http("POST",ack_path,{},token)
+                        expect(ack["id"]==alarm_id and ack["status"]=="acknowledged",
+                               "ACK preserves alarm "+profile)
+                        report["alarm_ids"].append(alarm_id)
+                    publish_checked(client,identity,closed,False)
+                    wait_for(lambda:stored(identity)==2,"profile clear")
+                    report["event_ids"].append(latest_event(identity,closed,False))
+                    if alarm_kind:
+                        resolved=wait_for(lambda:alarm_for(identity,alarm_kind,"resolved"),"alarm resolved")
+                        expect(resolved["id"]==alarm_id and resolved["resolution_source"]=="sensor",
+                               "sensor clear resolves same alarm "+profile)
+                    else:
+                        expect(sql("SELECT count(*) FROM alarms WHERE "+where(identity)+
+                                   " AND alarm_type<>'device_offline'")=="0",
+                               "non-alarm profile "+profile)
+                    if profile=="door_contact":
+                        expect(client.publish("vedasentio/"+homes[1]+"/"+identity[1]+"/event",
+                                              event(opened))>=128,"cross-home topic denied")
+                http("GET",path(identity)+"/latest",token=foreign_token,expected=403)
+                report["status"]="PASS"
+                scenarios.append(report)
+                if profile=="door_contact":
+                    door_identity,door_cred,door_record=identity,cred,report
+                expect(True,"SOFTWARE E2E "+profile)
+
+            for index,(profile,kind,value,invalid) in enumerate([
                 ("temperature_sensor","temperature_reading",21.25,101),
                 ("humidity_sensor","humidity_reading",56.5,-1),
-            ]:
-                identity=create_device(profile);cred=credential(identity)
+            ]):
+                identity,cred=paired_device(profile,homes[index])
                 with device_client(cred) as client:
-                    client.publish(topic(identity),event("heartbeat"))
-                    wait_for(lambda:state(identity)["lifecycle"]=="active","measurement heartbeat")
-                    client.publish(topic(identity),event(kind,value))
+                    heartbeat(client,identity)
+                    publish_checked(client,identity,kind,value)
                     wait_for(lambda:stored(identity)==1,"measurement stored")
-                    latest=http("GET",path(identity)+"/latest",token=token)
-                    expect(latest["event_type"]==kind and latest["value"]==value,"numeric REST value "+profile)
+                    first_id=latest_event(identity,kind,value)
                     expect(float(sql("SELECT value::text FROM sensor_events WHERE "+where(identity)))==value,
                            "numeric JSONB "+profile)
                     client.publish(topic(identity),event(kind,invalid))
                     client.publish(topic(identity),event(kind,True))
                     client.publish(topic(identity),event("sos_pressed"))
-                    # Ordered valid marker proves preceding messages were handled.
-                    client.publish(topic(identity),event(kind,value+0.25))
+                    publish_checked(client,identity,kind,value+0.25)
                     wait_for(lambda:stored(identity)>=2,"measurement marker")
                     expect(stored(identity)==2,"invalid and wrong-profile values rejected "+profile)
-                    expect(sql("SELECT count(*) FROM alarms WHERE "+where(identity)+" AND alarm_type<>'device_offline'")=="0",
+                    second_id=latest_event(identity,kind,value+0.25)
+                    expect(sql("SELECT count(*) FROM alarms WHERE "+where(identity)+
+                               " AND alarm_type<>'device_offline'")=="0",
                            "no hazard alarm from measurements "+profile)
+                http("GET",path(identity)+"/latest",token=foreign_token,expected=403)
+                scenarios.append({"profile":profile,"home_id":identity[0],"device_id":identity[1],
+                                  "event_ids":[first_id,second_id],"alarm_ids":[],
+                                  "provenance":"synthetic_software","status":"PASS"})
+
+            # Real timeout from the last door event; no SQL backdating or
+            # reduced timeout. Other scenarios execute while the door is offline.
+            offline=wait_for(lambda:alarm_for(door_identity,"device_offline","active"),
+                             "actual 2 minute heartbeat timeout",timeout=150)
+            expect(not state(door_identity)["is_online"],"device offline after actual timeout")
+            with device_client(door_cred) as client:
+                heartbeat(client,door_identity)
+                recovered=wait_for(lambda:alarm_for(door_identity,"device_offline","resolved"),
+                                   "actual heartbeat recovery")
+                expect(recovered["id"]==offline["id"],"same offline alarm recovered")
+                publish_checked(client,door_identity,"door_opened")
+                wait_for(lambda:stored(door_identity)==3,"reconnected door event")
+                door_record["event_ids"].append(latest_event(door_identity,"door_opened",True))
+            door_record["alarm_ids"].append(offline["id"])
+            door_record["offline_reconnect"]="PASS"
+            post(path(door_identity)+"/retire",{"reason":"Software QA"},202,state(door_identity)["revision"])
+            wait_for(lambda:not state(door_identity)["revocation_pending"],"claim device revoke")
+            rejected(lambda:device_client(door_cred),Denied,"retired claimed identity cannot connect")
+            expect(state(door_identity)["lifecycle"]=="retired" and stored(door_identity)==3,
+                   "retired claim history retained")
+            door_record["revoke"]="PASS"
+            expect(len(scenarios)==9 and len({row["home_id"] for row in scenarios})==2,
+                   "all nine claimed profiles in two homes")
             write_broker("server.pem",(folder/"expired.pem").read_text())
             docker("restart","-t","2",broker);time.sleep(1)
             native("ping",ok=False)
@@ -439,6 +547,14 @@ def main():
                       " removed="+str(len(before.keys()-after.keys()))+
                       " changed="+str(sum(before[key]!=after[key] for key in before.keys()&after.keys())),flush=True)
             expect(after==before,"existing Docker configuration and start times unchanged")
+    report={"qa_id":qa_id,"result":"PASS","provenance":"SOFTWARE E2E",
+            "physical_esp32":"NOT RUN","fcm":"NOT RUN","docker_container_inventory":"UNCHANGED",
+            "scenarios":scenarios}
+    if args.report is not None:
+        with args.report.open("x",encoding="utf-8") as output:
+            json.dump(report,output,indent=2)
+            output.write("\n")
+    print("[SOFTWARE E2E] "+json.dumps(report,ensure_ascii=True),flush=True)
 
 if __name__=="__main__":
     main()
