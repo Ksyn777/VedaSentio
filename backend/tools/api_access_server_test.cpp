@@ -142,10 +142,10 @@ void seed_activity(const std::string& connection_string,UserRepository& users,Da
     check(result(first,current-8*86400)["status"]=="learning","activity cold start");
     seed_window(first,current-86400,0,0);
     check(result(first,current-86400)["reason"]=="low_activity","activity zero openings in normally active window");
-    seed_window(first,current-10800,5,1);
-    seed_window(first,current-7200,5,2);
-    seed_window(first,current-3600,5,3);
-    for(int h=1;h<=3;++h)
+    seed_window(first,current-12*3600,5,1);
+    seed_window(first,current-8*3600,5,2);
+    seed_window(first,current-4*3600,5,3);
+    for(int h : {4,8,12})
         check(result(first,current-h*3600)["status"]=="unknown","activity observation fault");
     seed_window(first,current,1,0);
     seed_window(other,current,10,0);
