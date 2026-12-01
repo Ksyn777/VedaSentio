@@ -1008,7 +1008,7 @@ void ApiServer::start(
         }
         if (!device_security_) { send_json(res,{{"error","Pairing unavailable."}},503); return; }
         try {
-            const auto credentials=device_security_->claim_pairing(home,device,body["pairing_secret"].get<std::string>());
+            const auto credentials=device_security_->claim_pairing(home,device,body["pairing_secret"].template get<std::string>());
             res.set_header("Cache-Control","no-store");
             send_json(res,{{"client_id",credentials.username},{"username",credentials.username},
                            {"password",credentials.password}},200);
