@@ -348,8 +348,16 @@ def main():
                     def alarm_rows():
                         return http("GET","/api/homes/"+demo_home+"/alarms",token=token)
                     def latest(path,kind,value):
+                        # /latest returns 404 until the first event reaches PostgreSQL.
+                        # Poll the actual history list before checking the exact latest row.
+                        identity=path.rsplit("/",1)[-1]
+                        rows=http("GET","/api/homes/"+demo_home+"/events",token=token)
+                        found=next((x for x in rows if x["device_id"]==identity and
+                                    x["event_type"]==kind and x["value"]==value),None)
+                        if found is None:
+                            return None
                         row=http("GET",path+"/latest",token=token)
-                        return row if row and row.get("event_type")==kind and row.get("value")==value else None
+                        return row if row["id"]==found["id"] else None
                     with ExitStack() as stack:
                         clients=[stack.enter_context(Client(mqtt_port,ca,c["username"],c["password"],c["client_id"]))
                                  for _,_,_,c in pairs]
