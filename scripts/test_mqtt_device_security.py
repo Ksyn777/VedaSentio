@@ -71,8 +71,32 @@ def main():
     parser.add_argument("--mqtt-port",type=int,help="Preselected free host MQTT/TLS port for LAN firewall.")
     parser.add_argument("--confirm-lan-firewall",action="store_true")
     parser.add_argument("--ca-out",type=Path,help="New public CA file outside the repository.")
+    parser.add_argument("--firebase-service-account",type=Path,
+                        help="Explicit local test-project service account, outside Git.")
+    parser.add_argument("--confirm-real-fcm",action="store_true")
     args=parser.parse_args()
     lab=args.lab or args.lab_smoke
+    real_fcm=args.firebase_service_account is not None
+    if real_fcm != args.confirm_real_fcm:
+        raise RuntimeError("Real FCM requires both explicit credential and consent.")
+    if real_fcm:
+        if not args.lab or os.name!="nt" or args.lan_ip:
+            raise RuntimeError("Real FCM is restricted to interactive Windows loopback lab.")
+        account=args.firebase_service_account.resolve()
+        if account.is_relative_to(ROOT.resolve()) or not account.is_file():
+            raise RuntimeError("Use a local service account outside the repository.")
+        try:
+            project=json.loads(account.read_text(encoding="utf-8-sig"))
+            android=json.loads((ROOT/"mobile/android/app/google-services.json").read_text(encoding="utf-8-sig"))
+            expected_project=android["project_info"]["project_id"]
+            if (project.get("type")!="service_account" or
+                project.get("project_id")!=expected_project or not project.get("private_key") or
+                not project.get("client_email")):
+                raise ValueError("Invalid service account/project")
+        except (OSError,ValueError,KeyError,TypeError):
+            raise RuntimeError("Service account must match the configured Android test Firebase project.") from None
+        del project
+        args.firebase_service_account=account
     if lab and args.report is not None:
         raise RuntimeError("Interactive/startup modes do not produce SOFTWARE E2E reports.")
     if not args.lab and (args.lan_ip or args.broker_name or args.mqtt_port is not None or args.confirm_lan_firewall or args.ca_out):
@@ -158,6 +182,8 @@ def main():
                  "-keyout",folder/"wrong.key","-out",folder/"wrong.pem"])
             env=dict(os.environ)
             for setting in ["GOOGLE_APPLICATION_CREDENTIALS","VEDASENTIO_QA_MQTT_PLAINTEXT"]:env.pop(setting,None)
+            if real_fcm:
+                env["GOOGLE_APPLICATION_CREDENTIALS"]=str(args.firebase_service_account)
             env.update({"VEDASENTIO_DB_HOST":"127.0.0.1","VEDASENTIO_DB_PORT":str(db_port),"VEDASENTIO_DB_NAME":db_name,
               "VEDASENTIO_DB_USER":"qa","VEDASENTIO_DB_PASSWORD":secrets.token_hex(32),"VEDASENTIO_MQTT_HOST":"127.0.0.1",
               "VEDASENTIO_MQTT_PORT":str(mqtt_port),"VEDASENTIO_API_PORT":str(api_port),"VEDASENTIO_MQTT_CA_FILE":str(ca),
@@ -261,23 +287,89 @@ def main():
                 return http("POST",path,body,token,headers,expected)
             if lab:
                 expect(bool(token),"isolated lab owner login")
-                if args.lab_smoke:
-                    expect(bool(post("/api/homes",{"name":"Lab smoke"})["id"]),"lab owner creates home")
-                    print("[LAB] Loopback startup checks completed; cleanup follows.",flush=True)
-                    return
                 if args.ca_out:
                     with args.ca_out.open("xb") as public_ca:
                         public_ca.write(ca.read_bytes())
-                print("[LAB] Disposable research session; all data is synthetic/test data.",flush=True)
-                print("[LAB] API "+api,flush=True)
-                print("[LAB] MQTT/TLS 127.0.0.1:"+str(mqtt_port),flush=True)
-                if args.lan_ip:
-                    print("[LAB] MQTT/TLS LAN "+args.broker_name+":"+str(mqtt_port)+
-                          " (host IPv4 "+args.lan_ip+"); external device connection NOT TESTED.",flush=True)
-                print("[LAB] Login: "+email+"; password entered privately.",flush=True)
-                print("[LAB] Public CA: "+str(args.ca_out or ca),flush=True)
-                print("[LAB] No FCM. No LAN HTTP. Certificate valid for one day; data lost on exit.",flush=True)
-                input("Keep this terminal open; press Enter to end and clean up your session. ")
+                if not args.lab_smoke:
+                    print("[LAB] Disposable research session; only synthetic test data.",flush=True)
+                    print("[LAB] API "+api,flush=True)
+                    print("[LAB] MQTT/TLS 127.0.0.1:"+str(mqtt_port),flush=True)
+                    if args.lan_ip:
+                        print("[LAB] MQTT/TLS LAN "+args.broker_name+":"+str(mqtt_port)+
+                              " (host IPv4 "+args.lan_ip+"); external device connection NOT TESTED.",flush=True)
+                    print("[LAB] Login: "+email+"; password entered privately.",flush=True)
+                    print("[LAB] Public CA: "+str(args.ca_out or ca),flush=True)
+                    print("[LAB] FCM "+("EXPLICIT TEST ENABLED" if real_fcm else "DISABLED")+
+                          "; no LAN HTTP; data lost on exit.",flush=True)
+                    choice=input("Type SOS to run synthetic SOS acceptance; Enter to end: ").strip()
+                    if choice!="SOS":
+                        return
+                home="home_001"
+                active_tokens=lambda:int(sql("SELECT count(*) FROM mobile_push_tokens WHERE is_active;"))
+                if real_fcm:
+                    expect(active_tokens()==1 and sql("SELECT count(*) FROM mobile_push_tokens WHERE is_active AND platform='android';")=="1",
+                           "exactly one registered Android test recipient")
+                    if input("Confirm only your dedicated test phone is registered. Type SEND TEST SOS: ")!="SEND TEST SOS":
+                        raise RuntimeError("Real test message not authorized.")
+                    expect(active_tokens()==1,"single recipient still registered")
+                else:
+                    expect(active_tokens()==0,"no active push recipients in no-FCM lab")
+                device=post("/api/homes/"+home+"/devices",{"name":"SOS TEST (symulator)","device_type":"sos_button"})
+                device_id=device["id"]
+                dpath="/api/homes/"+home+"/devices/"+device_id
+                own_topic="vedasentio/"+home+"/"+device_id+"/event"
+                code=http("POST",dpath+"/pairing",{},token,expected=201)["pairing_secret"]
+                cred=http("POST","/api/local/pairing/"+home+"/"+device_id+"/claim",{"pairing_secret":code})
+                del code
+                last_stamp=0
+                def send(client,kind,value):
+                    nonlocal last_stamp
+                    last_stamp=max(time.time_ns()//1000000,last_stamp+1)
+                    stamp=datetime.fromtimestamp(last_stamp/1000,timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+                    expect(client.publish(own_topic,json.dumps({"timestamp":stamp,"event_type":kind,"value":value}))<128,
+                           "lab TLS "+kind)
+                def alarms_in_lab(status):
+                    rows=http("GET","/api/homes/"+home+"/alarms",token=token)
+                    return next((row for row in rows if row["device_id"]==device_id and
+                                 row["alarm_type"]=="sos" and row["status"]==status),None)
+                with Client(mqtt_port,ca,cred["username"],cred["password"],cred["client_id"]) as client:
+                    send(client,"heartbeat",True)
+                    wait_for(lambda:http("GET",dpath,token=token)["lifecycle"]=="active","lab heartbeat")
+                    send(client,"sos_pressed",True)
+                    alarm=wait_for(lambda:alarms_in_lab("active"),"lab SOS active")
+                    print("[LAB] Alarm ID "+str(alarm["id"])+"; synthetic SOS.",flush=True)
+                    if real_fcm:
+                        wait_for(lambda:"[PUSH] Alarm notification sent to 1 of 1 registered devices." in
+                                 (folder/"backend.log").read_text(encoding="utf-8"),"FCM provider accepted test message",timeout=60)
+                        print("[LAB] FCM accepted by provider; phone delivery still requires observation.",flush=True)
+                    if args.lab_smoke:
+                        http("POST","/api/homes/"+home+"/alarms/"+str(alarm["id"])+"/acknowledge",{},token)
+                    else:
+                        print("[LAB] On test app open and acknowledge this alarm within 90 seconds.",flush=True)
+                    next_heartbeat=time.monotonic()+10
+                    def acknowledged():
+                        nonlocal next_heartbeat
+                        if time.monotonic()>=next_heartbeat:
+                            send(client,"heartbeat",True)
+                            next_heartbeat=time.monotonic()+10
+                        row=alarms_in_lab("acknowledged")
+                        return row if row and row["id"]==alarm["id"] else None
+                    wait_for(acknowledged,"lab user ACK",timeout=90)
+                    send(client,"sos_resolved",False)
+                    resolved=wait_for(lambda:alarms_in_lab("resolved"),"lab SOS resolved")
+                    expect(resolved["id"]==alarm["id"] and resolved["resolution_source"]=="sensor",
+                           "lab ACK then same alarm resolved by sensor")
+                post(dpath+"/retire",{"reason":"Lab scenario finished"},202,http("GET",dpath,token=token)["revision"])
+                wait_for(lambda:not http("GET",dpath,token=token)["revocation_pending"],"lab revoke")
+                if args.lab_smoke:
+                    expect(bool(post("/api/homes",{"name":"Lab smoke"})["id"]),"lab owner creates home")
+                    print("[LAB] Loopback startup and SOS checks completed; cleanup follows.",flush=True)
+                    return
+                print("[LAB] Verify resolved history in app; then log out normally.",flush=True)
+                if real_fcm:
+                    wait_for(lambda:active_tokens()==0,"phone logout revokes registered token",timeout=120)
+                    print("[LAB] Server confirms no active test push token. Phone receipt/tap must be recorded manually.",flush=True)
+                input("Press Enter to end and clean up your session. ")
                 if process.poll() is not None:
                     raise RuntimeError("Lab backend exited during the session.")
                 return
