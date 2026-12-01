@@ -46,9 +46,9 @@ class _DeviceEditorDialogState extends State<DeviceEditorDialog> {
     super.dispose();
   }
 
-  String? _validate(String? value, {bool required = false}) {
+  String? _validate(String? value, {bool mustHaveValue = false}) {
     final text = value?.trim() ?? '';
-    if ((required && text.isEmpty) || text.runes.length > 100 ||
+    if ((mustHaveValue && text.isEmpty) || text.runes.length > 100 ||
         text.runes.any((r) => r < 32 || r == 127)) {
       return 'Nieprawidłowa wartość (maks. 100 znaków).';
     }
@@ -125,7 +125,7 @@ class _DeviceEditorDialogState extends State<DeviceEditorDialog> {
                 ],
                 TextFormField(controller: _name, enabled: editable,
                   decoration: const InputDecoration(labelText: 'Nazwa czujnika'),
-                  maxLength: 100, validator: (v) => _validate(v, required: true)),
+                  maxLength: 100, validator: (v) => _validate(v, mustHaveValue: true)),
                 TextFormField(controller: _room, enabled: editable,
                   decoration: const InputDecoration(labelText: 'Pomieszczenie'),
                   maxLength: 100, validator: _validate),
