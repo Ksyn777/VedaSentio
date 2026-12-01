@@ -6,6 +6,18 @@
 
 namespace firmware {
 
+enum class Profile { door, sos, flood, pir };
+
+inline const char* event_type(Profile profile, bool active) {
+    switch (profile) {
+        case Profile::door: return active ? "door_opened" : "door_closed";
+        case Profile::sos: return active ? "sos_pressed" : "sos_resolved";
+        case Profile::flood: return active ? "flood_detected" : "flood_cleared";
+        case Profile::pir: return active ? "motion_detected" : "motion_cleared";
+    }
+    return nullptr;
+}
+
 struct Config {
     const char* wifi_ssid;
     const char* wifi_password;
@@ -17,6 +29,8 @@ struct Config {
     const char* mqtt_user;
     const char* mqtt_password;
     int input_pin;
+    Profile profile;
+    bool active_high;
 };
 
 inline bool valid_id(const char* s) {
@@ -34,7 +48,7 @@ inline bool valid_config(const Config& c) {
         !c.ca_pem || !c.mqtt_user || !c.mqtt_password) return false;
     if (!*c.wifi_ssid || !*c.wifi_password || !*c.broker_host ||
         !*c.mqtt_user || !*c.mqtt_password || c.broker_port == 0 ||
-        c.input_pin != 19) return false;
+        c.input_pin != 19 || !event_type(c.profile, true)) return false;
     if (std::strcmp(c.wifi_ssid, "CHANGE_ME") == 0 ||
         std::strcmp(c.wifi_password, "CHANGE_ME") == 0 ||
         std::strcmp(c.mqtt_user, "CHANGE_ME") == 0 ||
@@ -99,6 +113,30 @@ private:
     uint32_t debounce_, changed_ = 0;
     bool started_ = false, raw_ = false;
     Snapshot state_;
+};
+
+// SOS is a local latched request. Release is NOT resolution; reboot without
+// a request does not emit a clear. Reset needs a separate deliberately held
+// input, observed released first, with the SOS button released.
+class SosLatch {
+public:
+    Snapshot update(const Snapshot& press, const Snapshot& reset) {
+        if (press.valid && press.value) set(true);
+        if (reset.valid && !reset.value) reset_armed_ = true;
+        if (reset.valid && reset.value && reset_armed_) {
+            reset_armed_ = false;
+            if (press.valid && !press.value) set(false);
+        }
+        return state_;
+    }
+private:
+    void set(bool value) {
+        if (!state_.valid || state_.value != value) {
+            state_.valid = true; state_.value = value; ++state_.version;
+        }
+    }
+    Snapshot state_;
+    bool reset_armed_ = false;
 };
 
 // Latest stable state only, not a durable event log. A stale completion

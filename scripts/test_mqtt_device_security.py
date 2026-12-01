@@ -366,7 +366,8 @@ def main():
             native("reconcile",*race)
             profiles=[("door_contact","door_opened","door_closed"),("sos_button","sos_pressed","sos_resolved"),
               ("flood_sensor","flood_detected","flood_cleared"),("smoke_detector","smoke_detected","smoke_cleared"),
-              ("co_detector","co_detected","co_cleared"),("gas_detector","gas_detected","gas_cleared")]
+              ("co_detector","co_detected","co_cleared"),("gas_detector","gas_detected","gas_cleared"),
+              ("pir_sensor","motion_detected","motion_cleared")]
             for profile,opened,closed in profiles:
                 identity=create_device(profile);cred=credential(identity)
                 with device_client(cred) as client:
@@ -375,6 +376,30 @@ def main():
                     client.publish(topic(identity),event(opened));wait_for(lambda:stored(identity)==1,"profile open")
                     client.publish(topic(identity),event(closed,False));wait_for(lambda:stored(identity)==2,"profile clear")
                 expect(True,"heartbeat/event compatibility "+profile)
+            # Numeric telemetry uses real TLS, registry, JSONB, API; no fabricated alarm.
+            for profile,kind,value,invalid in [
+                ("temperature_sensor","temperature_reading",21.25,101),
+                ("humidity_sensor","humidity_reading",56.5,-1),
+            ]:
+                identity=create_device(profile);cred=credential(identity)
+                with device_client(cred) as client:
+                    client.publish(topic(identity),event("heartbeat"))
+                    wait_for(lambda:state(identity)["lifecycle"]=="active","measurement heartbeat")
+                    client.publish(topic(identity),event(kind,value))
+                    wait_for(lambda:stored(identity)==1,"measurement stored")
+                    latest=http("GET",path(identity)+"/latest",token=token)
+                    expect(latest["event_type"]==kind and latest["value"]==value,"numeric REST value "+profile)
+                    expect(float(sql("SELECT value::text FROM sensor_events WHERE "+where(identity)))==value,
+                           "numeric JSONB "+profile)
+                    client.publish(topic(identity),event(kind,invalid))
+                    client.publish(topic(identity),event(kind,True))
+                    client.publish(topic(identity),event("sos_pressed"))
+                    # Ordered valid marker proves preceding messages were handled.
+                    client.publish(topic(identity),event(kind,value+0.25))
+                    wait_for(lambda:stored(identity)>=2,"measurement marker")
+                    expect(stored(identity)==2,"invalid and wrong-profile values rejected "+profile)
+                    expect(sql("SELECT count(*) FROM alarms WHERE "+where(identity)+" AND alarm_type<>'device_offline'")=="0",
+                           "no hazard alarm from measurements "+profile)
             write_broker("server.pem",(folder/"expired.pem").read_text())
             docker("restart","-t","2",broker);time.sleep(1)
             native("ping",ok=False)

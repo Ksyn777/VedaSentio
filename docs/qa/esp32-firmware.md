@@ -1,5 +1,7 @@
 # #76 — wspólna baza firmware ESP32
 
+**Rozszerzenie #77:** zobacz [profile cyfrowe i odczyty środowiskowe](sensor-profiles.md). Ten dokument opisuje bazę firmware #76.
+
 ## Co / Jak / Dlaczego
 Istniejący PlatformIO esp32dev, GPIO19 INPUT_PULLUP, stabilizacja 200 ms. Bez fizycznego podłączania w tym PR. Po stronie sieci osobne zadanie FreeRTOS: Wi-Fi, NTP, TLS, MQTT i publikacja. Pętla Arduino próbuje odczytać wejście co 5 ms niezależnie od blokującego DNS/TLS. Próba ponownego połączenia z rosnącą przerwą 1–30 s i jitterem, NTP bez oczekiwania 5 s w pętli. Walidacja CA i nazwy brokera przez WiFiClientSecure, brak setInsecure i fallback do TCP. Wiadomości JSON ze znacznikiem UTC, temat przypisany do home/device. Pierwszy heartbeat od razu po połączeniu, następne co 30 s; dopiero potem snapshot wejścia. Backend potwierdza aktywność urządzenia. Nie deklarujemy potwierdzenia zapisu przez broker ani DB.
 

@@ -440,7 +440,8 @@ nlohmann::json registry_body(const httplib::Request& request,const std::string& 
             registry_text(body,"device_type",64);
             const auto type=body["device_type"].get<std::string>();
             if (type!="door_contact" && type!="sos_button" && type!="flood_sensor" &&
-                type!="smoke_detector" && type!="co_detector" && type!="gas_detector")
+                type!="smoke_detector" && type!="co_detector" && type!="gas_detector" &&
+                type!="pir_sensor" && type!="temperature_sensor" && type!="humidity_sensor")
                 throw RegistryError(400,"invalid_type","Unsupported device type.");
         }
     }

@@ -5,7 +5,7 @@ W istniejącym monitoringu właściciel dodaje czujnik (typ, nazwa, opcjonalne p
 ## Parowanie
 Po utworzeniu pending wciśnij Paruj → Wygeneruj kod. Kod jest widoczny tymczasowo, nie zapisujemy go w logu, repozytorium ani magazynie aplikacji. Przekazanie do lokalnego adaptera #75 (docelowo #78) wykonuje użytkownik na zaufanym stanowisku; nie przekazuj przez niezabezpieczoną sieć. Wydanie kodu wyłącznie przez HTTPS lub lokalny HTTP (loopback / emulator 10.0.2.2). Nie implementujemy claim w Flutterze ani wyświetlania danych MQTT. Utracony kod wygasa zgodnie z #75, zamknięcie dialogu nie unieważnia sesji serwera. Kod ukrywany po przejściu aplikacji w tło; nie jest to gwarancja bezpiecznego schowka lub zrzutów ekranu. Nie fotografuj kodu. Po claim i heartbeat obserwuj odświeżaną listę. Pending/paired/active/retired i revocation_pending pochodzą z API, nie z lokalnej symulacji.
 
-Dostępne typy zgodne z aktualnym #73: kontaktron, SOS, zalanie, dym/CO/gaz (te ostatnie wyłącznie symulacja akademicka). PIR, temperatura i wilgotność wymagają osobnego rozszerzenia protokołu, modeli i firmware — nie udajemy ich dostępności.
+Dostępne typy #73/#77: kontaktron, SOS, zalanie, PIR, temperatura, wilgotność, dym/CO/gaz (te ostatnie wyłącznie symulacja akademicka). Odczyty temperatury i wilgotności w izolowanym QA są syntetyczne. Fizyczny sterownik pozostaje do #84. [Kontrakt profili](sensor-profiles.md).
 
 ## Odbiór
 ```powershell

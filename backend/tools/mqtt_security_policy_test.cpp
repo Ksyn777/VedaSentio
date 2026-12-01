@@ -24,7 +24,10 @@ int main()
                               std::array{"flood_sensor", "flood_detected", "flood_cleared"},
                               std::array{"smoke_detector", "smoke_detected", "smoke_cleared"},
                               std::array{"co_detector", "co_detected", "co_cleared"},
-                              std::array{"gas_detector", "gas_detected", "gas_cleared"}};
+                              std::array{"gas_detector", "gas_detected", "gas_cleared"},
+                              std::array{"pir_sensor", "motion_detected", "motion_cleared"},
+                              std::array{"temperature_sensor", "temperature_reading", "temperature_reading"},
+                              std::array{"humidity_sensor", "humidity_reading", "humidity_reading"}};
     for (const auto &profile : profiles)
     {
         expect(profile_allows_event(profile[0], "heartbeat"));
