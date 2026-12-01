@@ -1,5 +1,4 @@
 #include "alarms/AlarmRepository.h"
-#include "activity/ActivityAnalysis.h"
 #include "api/ApiServer.h"
 #include "config/RuntimeConfig.h"
 #include "auth/JwtService.h"
@@ -304,7 +303,6 @@ int main()
         );
 
         database.test_connection();
-        ActivityAnalysis activity_analysis(database_connection_string);
 
         std::unique_ptr<PushNotificationService>
             push_notifications;
@@ -416,7 +414,7 @@ int main()
 
                 try {
                     const auto epoch = mqtt_client.observation_epoch();
-                    activity_analysis.tick(mqtt_client.observation_ready(epoch) && mqtt_client.pending_count()==0, epoch);
+                    database.record_activity_observation(mqtt_client.observation_ready(epoch) && mqtt_client.pending_count()==0, epoch);
                 } catch (...) {
                     std::cerr << "[ACTIVITY] Analysis unavailable; missing observation is unknown.\n";
                 }

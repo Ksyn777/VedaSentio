@@ -4,6 +4,7 @@
 #include "../src/auth/JwtService.h"
 #include "../src/database/Database.h"
 #include "../src/alarms/AlarmRepository.h"
+#include "../src/activity/ActivityAnalysis.h"
 #include "../src/users/UserRepository.h"
 #include "../src/security/CryptoService.h"
 
@@ -96,6 +97,86 @@ void seed_alarms(Database& db, AlarmRepository& alarms) {
     }
 }
 
+// Controlled-clock synthetic data, confined to this disposable database.
+void seed_activity(const std::string& connection_string,UserRepository& users,Database& db) {
+    pqxx::connection conn(connection_string);
+    pqxx::work tx(conn);
+    const long long current=ActivityAnalysis::closed_window(tx);
+    tx.exec("INSERT INTO homes(id,name) VALUES ('activity_home_ci','Activity A'),('activity_other_ci','Activity B')");
+    tx.exec("INSERT INTO devices(home_id,id,device_type,name) VALUES "
+            "('activity_home_ci','door_ci','door_contact','Door'),('activity_other_ci','door_ci','door_contact','Door')");
+    auto check=[](bool pass,const char* label){if(!pass)throw std::runtime_error(label);};
+    auto seed_window=[&](const std::string& home,long long start,int count,int fault) {
+        // fault 1 = missing samples; 2 = process restart; 3 = stream loss.
+        tx.exec(R"SQL(
+            INSERT INTO activity_observations(home_id,sampled_at,run_id,stream_epoch,door_ids,healthy)
+            SELECT $1,to_timestamp($2::bigint+s),
+                   CASE WHEN $3::integer=2 AND s>=1800 THEN 9002 ELSE 9001 END,
+                   CASE WHEN $3::integer=3 AND s>=1800 THEN 1 ELSE 0 END,
+                   '["door_ci"]'::jsonb,true
+            FROM generate_series(0,3600,10) s
+            WHERE $3::integer<>1 OR s NOT BETWEEN 1700 AND 1900
+            ON CONFLICT DO NOTHING
+        )SQL",pqxx::params{home,start,fault});
+        tx.exec(R"SQL(
+            INSERT INTO sensor_events(topic,payload,home_id,device_id,event_type,value,device_timestamp,received_at)
+            SELECT 'vedasentio/'||$1||'/door_ci/event','{}',$1,'door_ci',
+                   CASE WHEN t=2 THEN 'door_closed' ELSE 'door_opened' END,
+                   CASE WHEN t=2 THEN 'false'::jsonb ELSE 'true'::jsonb END,
+                   to_timestamp($2::bigint+i*(3600/($3::integer+1))+t),
+                   to_timestamp($2::bigint+i*(3600/($3::integer+1))+t)
+            FROM generate_series(1,$3::integer) i CROSS JOIN generate_series(0,2) t
+        )SQL",pqxx::params{home,start,count});
+        ActivityAnalysis::evaluate_window(tx,home,start);
+    };
+    auto result=[&](const std::string& home,long long start){
+        auto rows=tx.exec("SELECT result::text FROM activity_results WHERE home_id=$1 AND window_start=$2",
+                          pqxx::params{home,start});
+        return nlohmann::json::parse(rows[0][0].as<std::string>());
+    };
+    const std::string first="activity_home_ci",other="activity_other_ci";
+    for(int d=8;d>=2;--d) {
+        seed_window(first,current-d*86400,5,0);
+        seed_window(other,current-d*86400,10,0);
+    }
+    check(result(first,current-8*86400)["status"]=="learning","activity cold start");
+    seed_window(first,current-86400,0,0);
+    check(result(first,current-86400)["reason"]=="low_activity","activity zero openings in normally active window");
+    seed_window(first,current-10800,5,1);
+    seed_window(first,current-7200,5,2);
+    seed_window(first,current-3600,5,3);
+    for(int h=1;h<=3;++h)
+        check(result(first,current-h*3600)["status"]=="unknown","activity observation fault");
+    seed_window(first,current,1,0);
+    seed_window(other,current,10,0);
+    const auto one=result(first,current),two=result(other,current);
+    check(one["reason"]=="low_activity" && one["observed_count"]==1 &&
+          one["training_samples"]==7 && one["expected_count_low"]==4,
+          "activity exclusion of anomalies and duplicate openings");
+    check(two["status"]=="normal" && two["observed_count"]==10 &&
+          two["expected_count_low"]==9,"activity home separation");
+    ActivityAnalysis::evaluate_window(tx,first,current);
+    check(result(first,current)==one,"activity idempotence");
+    bool refused=false;
+    try {ActivityAnalysis::evaluate_window(tx,first,current+3600);}
+    catch(const std::runtime_error&) {refused=true;}
+    check(refused,"activity no future window");
+    tx.commit();
+    CreateUserInput input;
+    input.email="activity-owner@example.invalid";
+    input.password=required("VEDASENTIO_API_TEST_PASSWORD");
+    input.first_name="Activity";input.last_name="CI";input.phone="+48000000000";
+    auto owner=users.create_user(input);
+    users.grant_home_access(owner.id,first,"owner");
+    // Run the real observation entrypoint; previous results remain immutable.
+    db.record_activity_observation(false,0);
+    pqxx::work read(conn);
+    check(read.exec("SELECT count(*) FROM activity_observations WHERE NOT healthy AND home_id='activity_home_ci'")[0][0].as<int>()>0,
+          "activity real observation tick");
+    read.commit();
+    std::cout << "[ACTIVITY-CI] PostgreSQL profile, duplicate, gaps, restart, stream loss, household, idempotence and observation PASS\n";
+}
+
 int port() {
     const std::string number = required("VEDASENTIO_API_TEST_PORT");
     try {
@@ -125,6 +206,7 @@ int main() {
         seed_homes(connection_string);
         seed_users(users);
         seed_alarms(db, alarms);
+        seed_activity(connection_string,users,db);
 
         // A resolved record distinguishes full history from the open-only
         // query without changing the two active alarm fixtures above.

@@ -2,6 +2,7 @@
 #include "ActivityProfile.h"
 #include <pqxx/pqxx>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -10,8 +11,9 @@
 // windows use server receipt time and UTC epoch seconds, never device clocks.
 class ActivityAnalysis {
 public:
-    explicit ActivityAnalysis(std::string connection_string)
-        : conninfo_(std::move(connection_string) + " connect_timeout=2") {}
+    ActivityAnalysis(std::string connection_string, long long& run_id, long long& last_window)
+        : conninfo_(std::move(connection_string) + " connect_timeout=2"),
+          run_id_(run_id), last_window_(last_window) {}
 
     // Called from the existing periodic loop, never from the MQTT callback.
     void tick(bool stream_ready, long long stream_epoch) {
@@ -60,7 +62,7 @@ public:
             throw std::runtime_error("Invalid activity window.");
         if (!tx.exec("SELECT 1 FROM activity_results WHERE home_id=$1 AND window_start=$2",
                      pqxx::params{home,start}).empty()) return;
-        const auto coverage = tx.exec(R"SQL(
+        const auto coverage_rows = tx.exec(R"SQL(
             WITH samples AS (
               SELECT *, lag(sampled_at) OVER (ORDER BY sampled_at) AS previous
               FROM activity_observations WHERE home_id=$1
@@ -75,7 +77,8 @@ public:
                 AND COALESCE(max(extract(epoch FROM sampled_at-previous)),0)<=25,false) AS complete,
                 COALESCE(min(door_ids::text),'[]') AS fingerprint
             FROM samples
-        )SQL",pqxx::params{home,start})[0];
+        )SQL",pqxx::params{home,start});
+        const auto coverage = coverage_rows[0];
         const bool complete = coverage["complete"].as<bool>();
         const std::string doors = coverage["fingerprint"].as<std::string>();
         activity::Features observed;
@@ -161,6 +164,6 @@ public:
     }
 private:
     std::string conninfo_;
-    long long run_id_ = 0;
-    long long last_window_ = -1;
+    long long& run_id_;
+    long long& last_window_;
 };

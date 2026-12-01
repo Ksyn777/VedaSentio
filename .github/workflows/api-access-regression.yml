@@ -7,6 +7,7 @@ on:
       - "backend/tools/api_access_server_test.cpp"
       - "backend/src/api/**"
       - "backend/src/database/**"
+      - "backend/src/activity/**"
       - "scripts/test_iot_registry_http.py"
       - "backend/src/auth/**"
       - "backend/src/users/**"
