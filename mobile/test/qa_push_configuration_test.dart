@@ -52,7 +52,7 @@ void main() {
     for (final url in ['http://127.0.0.1:18080', 'http://10.0.2.2:18080']) {
       expect(
           () => AppConfig.validateQaConfiguration(
-              isDebugBuild: true, disablePush: true, baseUrl: url),
+              isDebugBuild: true, disablePush: true, enableLabPush: false, baseUrl: url),
           returnsNormally);
     }
     for (final url in [
@@ -63,19 +63,21 @@ void main() {
     ]) {
       expect(
           () => AppConfig.validateQaConfiguration(
-              isDebugBuild: true, disablePush: true, baseUrl: url),
+              isDebugBuild: true, disablePush: true, enableLabPush: false, baseUrl: url),
           throwsStateError);
     }
     expect(
         () => AppConfig.validateQaConfiguration(
             isDebugBuild: false,
             disablePush: true,
+            enableLabPush: false,
             baseUrl: 'http://127.0.0.1:18080'),
         throwsStateError);
     expect(
         () => AppConfig.validateQaConfiguration(
             isDebugBuild: false,
             disablePush: false,
+            enableLabPush: false,
             baseUrl: 'https://production.example.com'),
         returnsNormally);
   });

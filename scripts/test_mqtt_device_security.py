@@ -311,7 +311,10 @@ def main():
                            "exactly one registered Android test recipient")
                     if input("Confirm only your dedicated test phone is registered. Type SEND TEST SOS: ")!="SEND TEST SOS":
                         raise RuntimeError("Real test message not authorized.")
-                    expect(active_tokens()==1,"single recipient still registered")
+                    expect(active_tokens()==1 and sql("SELECT count(*) FROM mobile_push_tokens WHERE is_active AND platform='android';")=="1",
+                           "single Android recipient still registered")
+                    expect(sql("SELECT count(*) FROM devices WHERE is_active;")=="0",
+                           "fresh FCM lab without other active devices")
                 else:
                     expect(active_tokens()==0,"no active push recipients in no-FCM lab")
                 device=post("/api/homes/"+home+"/devices",{"name":"SOS TEST (symulator)","device_type":"sos_button"})
@@ -336,22 +339,29 @@ def main():
                     send(client,"heartbeat",True)
                     wait_for(lambda:http("GET",dpath,token=token)["lifecycle"]=="active","lab heartbeat")
                     send(client,"sos_pressed",True)
-                    alarm=wait_for(lambda:alarms_in_lab("active"),"lab SOS active")
+                    next_heartbeat=time.monotonic()+10
+                    def keepalive():
+                        nonlocal next_heartbeat
+                        if time.monotonic()>=next_heartbeat:
+                            send(client,"heartbeat",True)
+                            next_heartbeat=time.monotonic()+10
+                    def opened():
+                        keepalive()
+                        return alarms_in_lab("active") or alarms_in_lab("acknowledged")
+                    alarm=wait_for(opened,"lab SOS opened")
                     print("[LAB] Alarm ID "+str(alarm["id"])+"; synthetic SOS.",flush=True)
                     if real_fcm:
-                        wait_for(lambda:"[PUSH] Alarm notification sent to 1 of 1 registered devices." in
-                                 (folder/"backend.log").read_text(encoding="utf-8"),"FCM provider accepted test message",timeout=60)
+                        def provider_accepted():
+                            keepalive()
+                            return "[PUSH] Alarm notification sent to 1 of 1 registered devices." in (folder/"backend.log").read_text(encoding="utf-8")
+                        wait_for(provider_accepted,"FCM provider accepted test message",timeout=60)
                         print("[LAB] FCM accepted by provider; phone delivery still requires observation.",flush=True)
                     if args.lab_smoke:
                         http("POST","/api/homes/"+home+"/alarms/"+str(alarm["id"])+"/acknowledge",{},token)
                     else:
                         print("[LAB] On test app open and acknowledge this alarm within 90 seconds.",flush=True)
-                    next_heartbeat=time.monotonic()+10
                     def acknowledged():
-                        nonlocal next_heartbeat
-                        if time.monotonic()>=next_heartbeat:
-                            send(client,"heartbeat",True)
-                            next_heartbeat=time.monotonic()+10
+                        keepalive()
                         row=alarms_in_lab("acknowledged")
                         return row if row and row["id"]==alarm["id"] else None
                     wait_for(acknowledged,"lab user ACK",timeout=90)
