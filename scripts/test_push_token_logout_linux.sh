@@ -51,6 +51,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread \
     -Ibackend/src \
     backend/tools/push_token_logout_api_test.cpp \
     backend/src/api/ApiServer.cpp \
+    backend/src/mqtt/DeviceSecurityService.cpp \
     backend/src/database/Database.cpp \
     backend/src/database/IoTRegistry.cpp \
     backend/src/alarms/AlarmRepository.cpp \

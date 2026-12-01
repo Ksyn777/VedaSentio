@@ -343,7 +343,8 @@ int main()
             database,
             users,
             jwt,
-            alarms
+            alarms,
+            device_security.get()
         );
 
         std::thread api_thread(

@@ -201,6 +201,59 @@ def main():
             def where(identity):return "home_id='"+identity[0]+"' AND device_id='"+identity[1]+"'"
             def stored(identity):return int(sql("SELECT count(*) FROM sensor_events WHERE "+where(identity)+";"))
             def state(identity):return http("GET",path(identity),token=token)
+            pair=create_device("door_contact")
+            pair_path=path(pair)+"/pairing"
+            expect(http("POST",pair_path,{},expected=401) is not None,"pairing requires JWT")
+            foreign_env=dict(user_env,VEDASENTIO_NEW_USER_EMAIL="foreign-pair@example.invalid",
+                             VEDASENTIO_NEW_USER_PASSWORD=secrets.token_hex(24))
+            run([binary/("vedasentio_create_dev_user"+suffix)],env=foreign_env)
+            foreign_token=http("POST","/api/auth/login",{"email":foreign_env["VEDASENTIO_NEW_USER_EMAIL"],
+                "password":foreign_env["VEDASENTIO_NEW_USER_PASSWORD"]})["access_token"]
+            expect(http("POST",pair_path,{},foreign_token,expected=403) is not None,
+                   "foreign owner cannot start pairing")
+            proof=http("POST",pair_path,{},token,expected=201)["pairing_secret"]
+            claim_path="/api/local/pairing/"+pair[0]+"/"+pair[1]+"/claim"
+            def claim(code,expected=200):return http("POST",claim_path,{"pairing_secret":code},expected=expected)
+            http("POST","/api/local/pairing/"+homes[1]+"/"+pair[1]+"/claim",
+                 {"pairing_secret":proof},expected=409)
+            claim("0"*64,409)
+            pair_credential=claim(proof)
+            claim(proof,409)
+            expect(pair_credential["username"]==pair_credential["client_id"],"one-time pairing identity")
+            with device_client(pair_credential) as paired:
+                paired.publish(topic(pair),event("heartbeat"))
+                wait_for(lambda:state(pair)["lifecycle"]=="active","paired heartbeat")
+                paired.publish(topic(pair),event("door_opened"))
+                wait_for(lambda:stored(pair)==1,"paired event")
+            expect(True,"owner claim, wrong code, replay, real TLS heartbeat and event")
+            expired=create_device("door_contact")
+            old=http("POST",path(expired)+"/pairing",{},token,expected=201)["pairing_secret"]
+            sql("UPDATE device_pairing_sessions SET expires_at=now()-interval '1 second' WHERE "+where(expired)+";")
+            http("POST","/api/local/pairing/"+expired[0]+"/"+expired[1]+"/claim",
+                 {"pairing_secret":old},expected=409)
+            expect(state(expired)["lifecycle"]=="pending","expired pairing stays pending")
+            expect(True,"expired session rejected")
+            limited=create_device("door_contact")
+            limited_code=http("POST",path(limited)+"/pairing",{},token,expected=201)["pairing_secret"]
+            limited_path="/api/local/pairing/"+limited[0]+"/"+limited[1]+"/claim"
+            for _ in range(5):
+                http("POST",limited_path,{"pairing_secret":"0"*64},expected=409)
+            http("POST",limited_path,{"pairing_secret":limited_code},expected=409)
+            expect(state(limited)["lifecycle"]=="pending","attempt limit blocks even valid secret")
+            competing=create_device("door_contact")
+            competing_code=http("POST",path(competing)+"/pairing",{},token,expected=201)["pairing_secret"]
+            competing_path="/api/local/pairing/"+competing[0]+"/"+competing[1]+"/claim"
+            def compete(_):
+                try:
+                    http("POST",competing_path,{"pairing_secret":competing_code},expected=200)
+                    return True
+                except AssertionError as error:
+                    if "got 409" in str(error):return False
+                    raise
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(compete,range(2)))
+            expect(sorted(outcomes)==[False,True],"concurrent claim has one winner")
+            expect(True,"cross-home, five-attempt limit and concurrent replay denied")
             first=create_device("sos_button");second=create_device("door_contact",homes[1])
             with Client(mqtt_port,ca,"admin",env["VEDASENTIO_MQTT_ADMIN_PASSWORD"],"qa_admin_policy") as admin_client:
                 expect(admin_client.subscribe("$CONTROL/dynamic-security/v1/response")<128,"private admin response ACL")
@@ -255,9 +308,17 @@ def main():
             repaired=credential(uncertain)
             expect(original.startswith(repaired["username"]+":") and sql("SELECT username||':'||secret_ciphertext FROM device_mqtt_credentials WHERE "+where(uncertain)+";")==original,"uncertain operation retry preserves encrypted secret")
             outage=create_device("door_contact")
+            retry_pair=create_device("door_contact")
+            retry_code=http("POST",path(retry_pair)+"/pairing",{},token,expected=201)["pairing_secret"]
+            retry_path="/api/local/pairing/"+retry_pair[0]+"/"+retry_pair[1]+"/claim"
             docker("stop","-t","2",broker);native("provision",*outage,ok=False)
+            http("POST",retry_path,{"pairing_secret":retry_code},expected=409)
+            expect(state(retry_pair)["lifecycle"]=="pending","broker failure keeps pairing retryable")
             expect(sql("SELECT state FROM device_mqtt_credentials WHERE "+where(outage)+";")=="pending","broker outage leaves durable pending")
             docker("start",broker);wait_for(broker_ready,"broker restart");credential(outage)
+            http("POST",retry_path,{"pairing_secret":retry_code},expected=200)
+            http("POST",retry_path,{"pairing_secret":retry_code},expected=409)
+            expect(True,"pairing retry after broker failure consumes secret once")
             expect(True,"retry after real broker outage")
             wait_for(lambda:"Subscription requested:" in (folder/"backend.log").read_text(encoding="utf-8"),"Paho SUBACK request after restart")
             time.sleep(.3)
