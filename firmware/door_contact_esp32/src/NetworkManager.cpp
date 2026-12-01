@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_random.h>
 #include "TimeService.h"
 
 namespace {
@@ -35,8 +36,8 @@ bool isWifiConnected() { return WiFi.status() == WL_CONNECTED; }
 bool isMqttConnected() { return isWifiConnected() && mqtt.connected(); }
 PubSubClient& getMqttClient() { return mqtt; }
 
-void updateNetwork() {
-    if (!cfg) return;
+bool updateNetwork() {
+    if (!cfg) return false;
     const uint32_t now = millis();
     if (!isWifiConnected()) {
         if (wifi_was_connected) {
@@ -57,7 +58,7 @@ void updateNetwork() {
             wifi_started = true;
             wifi_started_at = millis();
         }
-        return;
+        return false;
     }
     if (!wifi_was_connected) {
         wifi_was_connected = true;
@@ -69,19 +70,21 @@ void updateNetwork() {
     updateTimeSynchronization();
     if (!isTimeSynchronized()) {
         if (mqtt.connected()) tls.stop();
-        return;
+        return false;
     }
 
-    if (mqtt.connected() && mqtt.loop()) return;
-    if (!mqtt_retry.ready(millis())) return;
+    if (mqtt.connected() && mqtt.loop()) return false;
+    if (!mqtt_retry.ready(millis())) return false;
     tls.stop();
     // TLS CA/name verification is mandatory. No setInsecure or plaintext fallback.
     if (mqtt.connect(cfg->mqtt_user, cfg->mqtt_user, cfg->mqtt_password)) {
         mqtt_retry.reset();
         Serial.println("[MQTT] Polaczenie TLS zestawione.");
+        return true;
     } else {
         tls.stop();
         mqtt_retry.failed(millis(), esp_random());
         Serial.println("[MQTT] Nie udalo sie polaczyc; ponowienie.");
+        return false;
     }
 }

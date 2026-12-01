@@ -4,7 +4,8 @@
 
 // Only the network task may call these functions.
 void initNetwork(const firmware::Config& config);
-void updateNetwork();
+// True only on a newly established MQTT connection.
+bool updateNetwork();
 bool isWifiConnected();
 bool isMqttConnected();
 PubSubClient& getMqttClient();

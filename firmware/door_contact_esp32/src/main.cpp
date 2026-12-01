@@ -26,7 +26,10 @@ void networkTask(void*) {
     for (;;) {
         // Reset before a potentially successful reconnect in updateNetwork.
         if (!isMqttConnected()) delivery.disconnected();
-        updateNetwork();
+        if (updateNetwork()) {
+            delivery.disconnected();
+            publish_retry.reset();
+        }
         if (!isMqttConnected()) {
             delivery.disconnected();
             publish_retry.reset();

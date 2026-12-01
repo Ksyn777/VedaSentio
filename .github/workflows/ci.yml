@@ -170,6 +170,11 @@ jobs:
         run: |
           cp firmware/door_contact_esp32/include/secrets.example.h firmware/door_contact_esp32/include/secrets.h
 
+      - name: Firmware host-native tests
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Wpedantic -Werror firmware/door_contact_esp32/test/firmware_core_test.cpp -o "${RUNNER_TEMP}/firmware_core_test"
+          "${RUNNER_TEMP}/firmware_core_test"
+
       - name: Build firmware
         run: pio run -d firmware/door_contact_esp32
 
