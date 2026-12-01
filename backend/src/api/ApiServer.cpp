@@ -6,6 +6,7 @@
 #include "../model/Alarm.h"
 #include "../model/User.h"
 #include "../users/UserRepository.h"
+#include "../mqtt/DeviceSecurityService.h"
 
 #include <httplib.h>
 
@@ -497,12 +498,14 @@ ApiServer::ApiServer(
     Database& database,
     UserRepository& users,
     JwtService& jwt,
-    AlarmRepository& alarms
+    AlarmRepository& alarms,
+    DeviceSecurityService* device_security
 )
     : database_(database),
       users_(users),
       jwt_(jwt),
-      alarms_(alarms)
+      alarms_(alarms),
+      device_security_(device_security)
 {
 }
 
@@ -972,6 +975,46 @@ void ApiServer::start(
     });
     server.Post(R"(/api/homes/([^/]+)/devices/([^/]+)/retire)",[this](const auto& req,auto& res){
         registry_command(database_,users_,jwt_,req,res,"retire_device",req.matches[1].str(),req.matches[2].str(),202);
+    });
+    server.Post(R"(/api/homes/([^/]+)/devices/([^/]+)/pairing)",[this](const auto& req,auto& res){
+        const auto user=authenticated_user(req,res,users_,jwt_);
+        if (!user) return;
+        const auto home=req.matches[1].str(),device=req.matches[2].str();
+        if (!registry_id(home)||!registry_id(device)) {
+            send_json(res,{{"error","Invalid resource ID."}},400); return;
+        }
+        if (home_role(user->id,home,users_)!=std::optional<std::string>{"owner"}) {
+            send_json(res,{{"error","Owner role required."}},403); return;
+        }
+        if (!device_security_) { send_json(res,{{"error","Pairing unavailable."}},503); return; }
+        try {
+            const auto secret=device_security_->begin_pairing(user->id,home,device);
+            res.set_header("Cache-Control","no-store");
+            send_json(res,{{"pairing_secret",secret},{"expires_in_seconds",600}},201);
+        } catch (const std::exception&) {
+            send_json(res,{{"error","Pairing unavailable."}},409);
+        }
+    });
+    // Local simulator/USB adapter only. The backend HTTP listener is bound to 127.0.0.1.
+    server.Post(R"(/api/local/pairing/([^/]+)/([^/]+)/claim)",[this](const auto& req,auto& res){
+        const auto home=req.matches[1].str(),device=req.matches[2].str();
+        if (!registry_id(home)||!registry_id(device)||req.body.size()>256) {
+            send_json(res,{{"error","Invalid pairing request."}},400); return;
+        }
+        const auto body=nlohmann::json::parse(req.body,nullptr,false);
+        if (!body.is_object()||body.size()!=1||!body.contains("pairing_secret")||
+            !body["pairing_secret"].is_string()) {
+            send_json(res,{{"error","Invalid pairing request."}},400); return;
+        }
+        if (!device_security_) { send_json(res,{{"error","Pairing unavailable."}},503); return; }
+        try {
+            const auto credentials=device_security_->claim_pairing(home,device,body["pairing_secret"].template get<std::string>());
+            res.set_header("Cache-Control","no-store");
+            send_json(res,{{"client_id",credentials.username},{"username",credentials.username},
+                           {"password",credentials.password}},200);
+        } catch (const std::exception&) {
+            send_json(res,{{"error","Pairing unavailable."}},409);
+        }
     });
 
     server.Get(

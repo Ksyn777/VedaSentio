@@ -5,6 +5,7 @@
 #include <sodium.h>
 #include <stdexcept>
 #include <utility>
+#include <array>
 
 namespace
 {
@@ -43,10 +44,79 @@ pqxx::result lock_device(pqxx::work &tx, const std::string &home, const std::str
     return rows;
 }
 } // namespace
+std::string pairing_hash(const std::string &secret)
+{
+    std::array<unsigned char, crypto_generichash_BYTES> digest{};
+    crypto_generichash(digest.data(), digest.size(),
+                       reinterpret_cast<const unsigned char *>(secret.data()), secret.size(), nullptr, 0);
+    std::string hex(digest.size() * 2 + 1, '\0');
+    sodium_bin2hex(hex.data(), hex.size(), digest.data(), digest.size());
+    hex.pop_back();
+    return hex;
+}
 DeviceSecurityService::DeviceSecurityService(std::string connection, const CryptoService &crypto,
                                              BrokerSecurity &broker)
     : connection_(std::move(connection)), crypto_(crypto), broker_(broker)
 {
+}
+
+std::string DeviceSecurityService::begin_pairing(long long owner, const std::string &home,
+                                                  const std::string &device)
+{
+    validate_ids(home, device);
+    pqxx::connection conn(connection_);
+    pqxx::work tx(conn);
+    const auto role = tx.exec("SELECT 1 FROM user_homes WHERE user_id=$1 AND home_id=$2 AND role='owner'",
+                              pqxx::params{owner, home});
+    if (role.empty()) throw std::runtime_error("Owner role required.");
+    auto secret = random_hex(32);
+    const auto inserted = tx.exec("INSERT INTO device_pairing_sessions(home_id,device_id,secret_hash,expires_at) "
+            "VALUES($1,$2,$3,now()+interval '10 minutes') ON CONFLICT(home_id,device_id) "
+            "DO UPDATE SET secret_hash=EXCLUDED.secret_hash,expires_at=EXCLUDED.expires_at,"
+            "attempts=0,consumed_at=NULL WHERE device_pairing_sessions.consumed_at IS NOT NULL OR "
+            "device_pairing_sessions.expires_at<=now() RETURNING home_id",
+            pqxx::params{home, device, pairing_hash(secret)});
+    if (inserted.empty()) throw std::runtime_error("Pairing session already exists.");
+    const auto row = lock_device(tx, home, device);
+    if (row[0]["lifecycle"].is_null() || row[0]["lifecycle"].as<std::string>() != "pending" ||
+        row[0]["revocation_pending"].as<bool>())
+        throw std::runtime_error("Device is not pending.");
+    tx.commit();
+    return secret;
+}
+
+DeviceCredentials DeviceSecurityService::claim_pairing(const std::string &home, const std::string &device,
+                                                        const std::string &secret)
+{
+    validate_ids(home, device);
+    pqxx::connection conn(connection_);
+    pqxx::work tx(conn);
+    const auto device_row = tx.exec("SELECT lifecycle,revocation_pending FROM devices WHERE home_id=$1 AND id=$2",
+                                    pqxx::params{home, device});
+    const auto session = tx.exec("SELECT secret_hash,attempts,expires_at>now() AS valid,consumed_at "
+                                 "FROM device_pairing_sessions WHERE home_id=$1 AND device_id=$2 FOR UPDATE",
+                                 pqxx::params{home, device});
+    if (session.empty() || !session[0]["consumed_at"].is_null() || !session[0]["valid"].as<bool>() ||
+        session[0]["attempts"].as<int>() >= 5 || device_row.empty() || device_row[0]["lifecycle"].is_null() ||
+        device_row[0]["lifecycle"].as<std::string>() != "pending" ||
+        device_row[0]["revocation_pending"].as<bool>())
+        throw std::runtime_error("Pairing unavailable.");
+    const auto provided = pairing_hash(secret);
+    const auto expected = session[0]["secret_hash"].as<std::string>();
+    if (secret.size() != 64 || sodium_memcmp(provided.data(), expected.data(), expected.size()) != 0)
+    {
+        tx.exec("UPDATE device_pairing_sessions SET attempts=attempts+1 WHERE home_id=$1 AND device_id=$2",
+                pqxx::params{home, device});
+        tx.commit();
+        throw std::runtime_error("Pairing unavailable.");
+    }
+    // Keep the session row locked while the existing #74 provisioning performs
+    // its durable intent and broker ACK. On failure it remains retryable.
+    auto credentials = provision(home, device);
+    tx.exec("UPDATE device_pairing_sessions SET consumed_at=now() WHERE home_id=$1 AND device_id=$2",
+            pqxx::params{home, device});
+    tx.commit();
+    return credentials;
 }
 
 DeviceCredentials DeviceSecurityService::provision(const std::string &home, const std::string &device)
