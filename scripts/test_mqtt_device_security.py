@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import count
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import getpass
 import ipaddress
@@ -301,9 +302,111 @@ def main():
                     print("[LAB] Public CA: "+str(args.ca_out or ca),flush=True)
                     print("[LAB] FCM "+("EXPLICIT TEST ENABLED" if real_fcm else "DISABLED")+
                           "; no LAN HTTP; data lost on exit.",flush=True)
-                    choice=input("Type SOS to run synthetic SOS acceptance; Enter to end: ").strip()
-                    if choice!="SOS":
+                    choice=input("Type SOS for single alarm; DEMO for door/SOS/flood UI acceptance; Enter to end: ").strip()
+                    if choice not in ("SOS","DEMO"):
                         return
+                    if choice=="DEMO" and real_fcm:
+                        raise RuntimeError("DEMO is a no-FCM scenario. Use SOS for the actual phone test.")
+                else:
+                    choice="SOS"
+                def run_demo(automatic):
+                    # Only this disposable, loopback-owned backend, API and broker.
+                    # Manual mode uses the actual devices and codes created by the owner UI.
+                    if automatic:
+                        demo_home=post("/api/homes",{"name":"Lab DEMO smoke"})["id"]
+                    else:
+                        print("[DEMO] Create a home and three pending devices in the app: door, SOS, flood.",flush=True)
+                        print("[DEMO] Pairing dialog shows home/device IDs. Generate each code just before entering it here.",flush=True)
+                        demo_home=input("Home ID: ").strip()
+                        expect(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",demo_home)),"valid home ID")
+                    pairs=[]
+                    for profile in ("door_contact","sos_button","flood_sensor"):
+                        base_path="/api/homes/"+demo_home+"/devices"
+                        if automatic:
+                            identity=post(base_path,{"name":"DEMO "+profile,"device_type":profile})["id"]
+                            secret=http("POST",base_path+"/"+identity+"/pairing",{},token,expected=201)["pairing_secret"]
+                        else:
+                            identity=input("Pending "+profile+" device ID: ").strip()
+                            expect(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",identity)),"valid device ID")
+                            secret=getpass.getpass("One-time pairing code: ").strip()
+                            expect(bool(re.fullmatch(r"[0-9a-fA-F]{64}",secret)),"valid pairing code format")
+                        path=base_path+"/"+identity
+                        row=http("GET",path,token=token)
+                        expect(row["device_type"]==profile and row["lifecycle"]=="pending","pending "+profile)
+                        cred=http("POST","/api/local/pairing/"+demo_home+"/"+identity+"/claim",{"pairing_secret":secret})
+                        del secret
+                        expect(cred["client_id"]==cred["username"],"claimed "+profile)
+                        pairs.append((profile,identity,path,cred))
+                    last_stamp=0
+                    def publish(client,identity,kind,value):
+                        nonlocal last_stamp
+                        # Strict ordering across the synthetic events, including subsecond timestamps.
+                        last_stamp=max(time.time_ns()//1000000,last_stamp+1)
+                        stamp=datetime.fromtimestamp(last_stamp/1000,timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
+                        payload=json.dumps({"timestamp":stamp,"event_type":kind,"value":value})
+                        expect(client.publish("vedasentio/"+demo_home+"/"+identity+"/event",payload)<128,"DEMO TLS "+kind)
+                    def alarm_rows():
+                        return http("GET","/api/homes/"+demo_home+"/alarms",token=token)
+                    def latest(path,kind,value):
+                        row=http("GET",path+"/latest",token=token)
+                        return row if row and row.get("event_type")==kind and row.get("value")==value else None
+                    with ExitStack() as stack:
+                        clients=[stack.enter_context(Client(mqtt_port,ca,c["username"],c["password"],c["client_id"]))
+                                 for _,_,_,c in pairs]
+                        for client,(_,identity,path,_) in zip(clients,pairs):
+                            def ready():
+                                publish(client,identity,"heartbeat",True)
+                                row=http("GET",path,token=token)
+                                return row["lifecycle"]=="active" and row["is_online"]
+                            wait_for(ready,"DEMO online "+identity)
+                        for client,(_,identity,path,_),kind in zip(clients,pairs,("door_opened","sos_pressed","flood_detected")):
+                            publish(client,identity,kind,True)
+                            wait_for(lambda:latest(path,kind,True),"DEMO recorded "+kind)
+                        sos_id,flood_id=pairs[1][1],pairs[2][1]
+                        def find_alarms():
+                            rows=alarm_rows()
+                            sos=next((x for x in rows if x["device_id"]==sos_id and x["alarm_type"]=="sos" and x["status"] in ("active","acknowledged")),None)
+                            flood=next((x for x in rows if x["device_id"]==flood_id and x["alarm_type"]=="flood" and x["status"] in ("active","acknowledged")),None)
+                            return (sos,flood) if sos and flood else None
+                        sos,flood=wait_for(find_alarms,"simultaneous SOS and flood")
+                        expect(sos["severity"]=="critical" and flood["severity"]=="warning","red/amber alarm severity contract")
+                        ids={sos["id"],flood["id"]}
+                        print("[DEMO] Alarm IDs: SOS "+str(sos["id"])+", flood "+str(flood["id"]),flush=True)
+                        if automatic:
+                            for identity in ids:
+                                http("POST","/api/homes/"+demo_home+"/alarms/"+str(identity)+"/acknowledge",{},token)
+                        else:
+                            print("[DEMO] Return to dashboard; verify both alarm colors, take screenshot, ACK both in app within 120 seconds.",flush=True)
+                        next_heartbeat=time.monotonic()+10
+                        def acknowledged():
+                            nonlocal next_heartbeat
+                            if time.monotonic()>=next_heartbeat:
+                                for client,(_,identity,_,_) in zip(clients,pairs):
+                                    publish(client,identity,"heartbeat",True)
+                                next_heartbeat=time.monotonic()+10
+                            rows=alarm_rows()
+                            return {x["id"] for x in rows if x["id"] in ids and x["status"]=="acknowledged"}==ids
+                        wait_for(acknowledged,"both alarms acknowledged without resolution",timeout=120)
+                        for client,(_,identity,path,_),kind in zip(clients,pairs,("door_closed","sos_resolved","flood_cleared")):
+                            publish(client,identity,kind,False)
+                            wait_for(lambda:latest(path,kind,False),"DEMO recorded "+kind)
+                        wait_for(lambda:{x["id"] for x in alarm_rows() if x["id"] in ids and x["status"]=="resolved" and x["resolution_source"]=="sensor"}==ids,"both same alarms resolved")
+                        print("[DEMO] Both alarms resolved by sensor. Verify history in app.",flush=True)
+                    if automatic:
+                        for _,_,path,_ in pairs:
+                            row=http("GET",path,token=token)
+                            post(path+"/retire",{"reason":"DEMO smoke finished"},202,row["revision"])
+                    else:
+                        print("[DEMO] Retire all three test devices in app; do not delete the history.",flush=True)
+                    wait_for(lambda:all((row:=http("GET",path,token=token))["lifecycle"]=="retired" and not row["revocation_pending"] for _,_,path,_ in pairs),"DEMO retire and confirmed revoke",timeout=120)
+                    for _,_,_,cred in pairs:
+                        rejected(lambda:Client(mqtt_port,ca,cred["username"],cred["password"],cred["client_id"]),Denied,"DEMO retired credential denied")
+                    expect({x["id"] for x in alarm_rows() if x["id"] in ids and x["status"]=="resolved"}==ids,"DEMO history preserved")
+                    print("[DEMO] API/TLS/DB scenario PASS; visual UI evidence is separate.",flush=True)
+                if choice=="DEMO":
+                    run_demo(False)
+                    input("Verify activity status, log out, then press Enter to clean up: ")
+                    return
                 home="home_001"
                 active_tokens=lambda:int(sql("SELECT count(*) FROM mobile_push_tokens WHERE is_active;"))
                 if real_fcm:
@@ -373,7 +476,8 @@ def main():
                 wait_for(lambda:not http("GET",dpath,token=token)["revocation_pending"],"lab revoke")
                 if args.lab_smoke:
                     expect(bool(post("/api/homes",{"name":"Lab smoke"})["id"]),"lab owner creates home")
-                    print("[LAB] Loopback startup and SOS checks completed; cleanup follows.",flush=True)
+                    run_demo(True)
+                    print("[LAB] Loopback startup, SOS and simultaneous alarm DEMO checks completed; cleanup follows.",flush=True)
                     return
                 print("[LAB] Verify resolved history in app; then log out normally.",flush=True)
                 if real_fcm:

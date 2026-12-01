@@ -3,6 +3,7 @@ name: API access regression
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - ".github/workflows/api-access-regression.yml"
       - "backend/tools/api_access_server_test.cpp"
       - "backend/src/api/**"

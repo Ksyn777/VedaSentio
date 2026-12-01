@@ -4,6 +4,10 @@
 
 > **Stan na 23.11.2026:** `master` zawiera już poprawki monitoringu i historii Fluttera, rotację tokenów FCM oraz testowany parser odpowiedzi `UNREGISTERED` (PR #47–#50). PR #52 dodał do `master` autoryzowane wyrejestrowanie tokena FCM przy wylogowaniu i zmianie konta, wraz z ostrzeżeniem, jeśli serwer nie potwierdzi dezaktywacji. **Nie przeprowadzono jeszcze odbioru FCM na prawdziwym telefonie.** Ten przewodnik opisuje aktualne pliki i komendy; część scenariuszy nadal wymaga lokalnego odbioru.
 
+## Aktualny odbiór prototypu (#83)
+
+Dla kandydata końcowego po PR #105 użyj [instrukcji końcowego odbioru](docs/qa/final-software-acceptance.md) i [lokalnego stanowiska TLS](docs/qa/local-lab-server.md). Poniższe wcześniejsze instrukcje Compose/plaintext opisują starsze środowisko developerskie, **nie uruchamiaj go do odbioru LAN ani nie podmieniaj działających kontenerów**. Wyniki CI nie zastępują ręcznego odbioru aplikacji i fizycznych pomiarów.
+
 ## Architektura
 
 ```text

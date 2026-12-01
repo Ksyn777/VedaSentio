@@ -2,6 +2,7 @@ name: MQTT device security
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - "backend/**"
       - "database/**"
       - "scripts/*mqtt*"

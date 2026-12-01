@@ -3,6 +3,7 @@ name: Academic anomaly experiment
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - "analytics/**"
       - "backend/src/activity/**"
       - "backend/tools/activity_experiment.cpp"
