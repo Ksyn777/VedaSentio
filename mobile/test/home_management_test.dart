@@ -74,7 +74,7 @@ class FakeAuth extends AuthService {
   @override
   Future<({List<Never> alarms, Map<String, String> deviceNames, bool complete})>
       loadDashboardHome(String homeId) async =>
-        (alarms: const <Never>[], deviceNames: const {}, complete: true);
+        (alarms: const <Never>[], deviceNames: const <String, String>{}, complete: true);
 }
 
 Future<void> mountDialog(WidgetTester tester, FakeAuth auth, {Home? home}) async {
