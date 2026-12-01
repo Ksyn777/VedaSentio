@@ -144,6 +144,39 @@ class ApiClient {
     return decoded;
   }
 
+  /// Registry mutations use the existing server-side idempotency/revision rules.
+  Future<Map<String, dynamic>> registryWrite(
+    String method,
+    String path,
+    String token,
+    Map<String, dynamic> body, {
+    String? idempotencyKey,
+    int? revision,
+  }) async {
+    final headers = {
+      ..._headers(token),
+      if (idempotencyKey != null) 'Idempotency-Key': idempotencyKey,
+      if (revision != null) 'If-Match': '"$revision"',
+    };
+    final encoded = jsonEncode(body);
+    final response = await _request(() {
+      switch (method) {
+        case 'POST':
+          return _client.post(_uri(path), headers: headers, body: encoded);
+        case 'PATCH':
+          return _client.patch(_uri(path), headers: headers, body: encoded);
+        default:
+          throw ArgumentError('Unsupported registry method.');
+      }
+    });
+    final decoded = _decode(response);
+    _check(response, decoded);
+    if (decoded is! Map<String, dynamic>) {
+      throw const ApiException('Nieprawidłowa odpowiedź zapisu.');
+    }
+    return decoded;
+  }
+
   Future<Map<String, dynamic>> getObject(
     String path,
     String token,

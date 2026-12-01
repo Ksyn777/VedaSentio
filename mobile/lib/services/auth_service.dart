@@ -197,6 +197,64 @@ class AuthService {
     }
   }
 
+  // A response from a replaced session must not mutate the new session.
+  Future<T> _registrySession<T>(Future<T> Function(String) action) async {
+    final token = await _requireToken();
+    try {
+      final result = await action(token);
+      if (await _tokens.read() != token) {
+        throw const ApiException('Sesja uległa zmianie.');
+      }
+      return result;
+    } on ApiException catch (error) {
+      if (await _tokens.read() != token) {
+        throw const ApiException('Sesja uległa zmianie.');
+      }
+      if (error.isUnauthorized) await _tokens.clear();
+      rethrow;
+    }
+  }
+
+  Future<SessionData> refreshHomeSession() => _registrySession(_load);
+
+  Home _confirmedHome(Map<String, dynamic> raw, String name, {String? id}) {
+    if (raw['id'] is! String || (raw['id'] as String).isEmpty ||
+        (id != null && raw['id'] != id) ||
+        raw['name'] != name || raw['role'] != 'owner' ||
+        raw['revision'] is! int || (raw['revision'] as int) < 1 ||
+        raw['created_at'] is! String) {
+      throw const ApiException('Serwer nie potwierdził zapisu gospodarstwa.');
+    }
+    return Home.fromJson(raw);
+  }
+
+  Future<Home> createHome(String name, String idempotencyKey) =>
+      _registrySession((token) async {
+        final raw = await _api.registryWrite(
+          'POST', '/api/homes', token, {'name': name},
+          idempotencyKey: idempotencyKey,
+        );
+        return _confirmedHome(raw, name);
+      });
+
+  Future<Home> editHome(Home home, String name) async {
+    final revision = home.revision;
+    if (home.role != 'owner' || revision == null || revision < 1) {
+      throw const ApiException('Brak aktualnych uprawnień lub wersji domu.', statusCode: 403);
+    }
+    return _registrySession((token) async {
+      final raw = await _api.registryWrite(
+        'PATCH', '/api/homes/${Uri.encodeComponent(home.id)}', token,
+        {'name': name}, revision: revision,
+      );
+      final updated = _confirmedHome(raw, name, id: home.id);
+      if (updated.revision != revision + 1) {
+        throw const ApiException('Serwer nie potwierdził nowej wersji domu.');
+      }
+      return updated;
+    });
+  }
+
   Future<ActivityAnalysisData> loadActivityAnalysis(String homeId) async {
     final token = await _requireToken();
     try {
