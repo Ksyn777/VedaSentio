@@ -13,5 +13,7 @@ static const firmware::Config firmwareConfig{
     "device_CHANGE_ME",
     "CHANGE_ME", // MQTT username (also client ID, from local claim)
     "CHANGE_ME", // MQTT password from local claim
-    19 // GPIO for existing dry-contact input
+    19, // GPIO for bench input
+    firmware::Profile::door, // door, sos, flood, pir (digital profiles)
+    true // active-high for existing normally-closed door contact
 };

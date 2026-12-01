@@ -22,6 +22,7 @@ bool publishHeartbeat(const firmware::Config& config) {
     return publishEvent(config, "heartbeat", true);
 }
 
-bool sendDoorEvent(const firmware::Config& config, bool open) {
-    return publishEvent(config, open ? "door_opened" : "door_closed", open);
+bool sendSensorEvent(const firmware::Config& config, bool active) {
+    const char* type = firmware::event_type(config.profile, active);
+    return type && publishEvent(config, type, active);
 }

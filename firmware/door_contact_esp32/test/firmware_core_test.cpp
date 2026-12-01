@@ -14,7 +14,7 @@ int main() {
     try {
         Config config{"qa-wifi","qa-password","broker.test",8883,
             "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----",
-            "home_qa","door_qa","device_qa","qa-secret",19};
+            "home_qa","door_qa","device_qa","qa-secret",19,Profile::door,true};
         check(valid_config(config),"configuration shape");
         Config bad = config;
         bad.wifi_ssid = "CHANGE_ME";
@@ -65,6 +65,32 @@ int main() {
         d.heartbeat_published(901);
         check(d.state_due(latest),"reconnect resynchronizes state");
         check(!d.state_due(Snapshot{}),"no unstable state");
+
+        check(std::string(event_type(Profile::door,true))=="door_opened","door profile");
+        check(std::string(event_type(Profile::sos,false))=="sos_resolved","SOS clear profile");
+        check(std::string(event_type(Profile::flood,true))=="flood_detected" &&
+              std::string(event_type(Profile::flood,false))=="flood_cleared","flood profile");
+        check(std::string(event_type(Profile::pir,true))=="motion_detected" &&
+              std::string(event_type(Profile::pir,false))=="motion_cleared","PIR profile");
+        Snapshot pressed, released, reset_pressed;
+        pressed.valid = released.valid = reset_pressed.valid = true;
+        pressed.value = reset_pressed.value = true;
+        SosLatch sos;
+        check(!sos.update(released,released).valid,"SOS reboot without clear");
+        auto alert = sos.update(pressed,released);
+        check(alert.valid && alert.value,"SOS press latched");
+        check(sos.update(released,released).value,"SOS release does not clear");
+        check(sos.update(released,released).version==alert.version,"SOS repeat suppressed");
+        auto cleared = sos.update(released,reset_pressed);
+        check(cleared.valid && !cleared.value && cleared.version==alert.version+1,"explicit reset");
+        check(sos.update(pressed,reset_pressed).value,"new press with reset held");
+        check(sos.update(released,reset_pressed).value,"held reset cannot clear next SOS");
+        SosLatch boot_reset;
+        check(!boot_reset.update(released,reset_pressed).valid,"held reset at boot ignored");
+        SosLatch simultaneous;
+        simultaneous.update(released,released);
+        check(simultaneous.update(pressed,reset_pressed).value,"simultaneous press wins");
+        check(simultaneous.update(released,reset_pressed).value,"release with held reset cannot clear");
 
         Retry retry;
         check(retry.ready(0),"first attempt immediate");

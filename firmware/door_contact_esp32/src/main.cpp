@@ -23,6 +23,8 @@ void networkTask(void*) {
     initNetwork(firmwareConfig);
     firmware::Delivery delivery;
     firmware::Retry publish_retry;
+    bool state_published = false;
+    uint32_t last_state_publish = 0;
     for (;;) {
         // Reset before a potentially successful reconnect in updateNetwork.
         if (!isMqttConnected()) delivery.disconnected();
@@ -40,9 +42,20 @@ void networkTask(void*) {
                 if (ok) delivery.heartbeat_published(millis());
             }
             const auto snapshot = readSnapshot();
-            if (ok && delivery.state_due(snapshot)) {
-                ok = sendDoorEvent(firmwareConfig, snapshot.value);
-                if (ok) delivery.state_published(snapshot);
+            const auto profile = firmwareConfig.profile;
+            const bool alarm_input = profile == firmware::Profile::sos ||
+                                     profile == firmware::Profile::flood;
+            // Keep a clear at least one full second after the last state write.
+            // Server rejects ambiguous equal-second timestamps; never bypass it.
+            if (ok && delivery.state_due(snapshot) &&
+                (!alarm_input || !state_published ||
+                 firmware::elapsed(millis(), last_state_publish, 1100))) {
+                ok = sendSensorEvent(firmwareConfig, snapshot.value);
+                if (ok) {
+                    delivery.state_published(snapshot);
+                    state_published = true;
+                    last_state_publish = millis();
+                }
             }
             if (ok) publish_retry.reset();
             else publish_retry.failed(millis());
@@ -54,7 +67,7 @@ void networkTask(void*) {
 
 void setup() {
     Serial.begin(115200);
-    initDoorSensor(19);
+    initInput(firmwareConfig);
     if (!firmware::valid_config(firmwareConfig)) {
         Serial.println("[SYSTEM] Brak poprawnej konfiguracji lokalnej. Odczyt GPIO bez sieci.");
         return;
@@ -65,7 +78,7 @@ void setup() {
 }
 
 void loop() {
-    const auto sample = sampleDoor();
+    const auto sample = sampleInput();
     portENTER_CRITICAL(&snapshot_lock);
     latest = sample;
     portEXIT_CRITICAL(&snapshot_lock);

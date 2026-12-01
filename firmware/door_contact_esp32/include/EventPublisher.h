@@ -2,4 +2,4 @@
 #include "FirmwareCore.h"
 
 bool publishHeartbeat(const firmware::Config& config);
-bool sendDoorEvent(const firmware::Config& config, bool doorOpen);
+bool sendSensorEvent(const firmware::Config& config, bool active);
