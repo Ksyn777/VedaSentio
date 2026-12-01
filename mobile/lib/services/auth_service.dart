@@ -1,4 +1,5 @@
 import '../models/alarm.dart';
+import '../config/app_config.dart';
 import '../models/activity_analysis.dart';
 import '../models/device.dart';
 import '../models/home.dart';
@@ -252,6 +253,105 @@ class AuthService {
         throw const ApiException('Serwer nie potwierdził nowej wersji domu.');
       }
       return updated;
+    });
+  }
+
+  String _devicePath(String homeId, [String? deviceId]) =>
+      '/api/homes/${Uri.encodeComponent(homeId)}/devices'
+      '${deviceId == null ? '' : '/${Uri.encodeComponent(deviceId)}'}';
+
+  void _requireDeviceOwner(Home home, [Device? device]) {
+    if (home.role != 'owner' || (device != null &&
+        (device.homeId != home.id || device.lifecycle == 'retired' ||
+         device.revision == null || device.revision! < 1))) {
+      throw const ApiException('Brak aktualnych uprawnień lub wersji urządzenia.', statusCode: 403);
+    }
+  }
+
+  Device _confirmedDevice(Map<String, dynamic> raw, String homeId, {String? id}) {
+    if (raw['home_id'] != homeId || raw['id'] is! String ||
+        (raw['id'] as String).isEmpty || (id != null && raw['id'] != id) ||
+        raw['revision'] is! int || (raw['revision'] as int) < 1 ||
+        raw['name'] is! String || raw['room'] is! String ||
+        raw['device_type'] is! String ||
+        !const ['pending', 'paired', 'active', 'retired'].contains(raw['lifecycle']) ||
+        raw['is_active'] is! bool || raw['is_online'] is! bool) {
+      throw const ApiException('Serwer nie potwierdził stanu urządzenia.');
+    }
+    return Device.fromJson(raw);
+  }
+
+  Future<Device> createDevice(Home home, String type, String name,
+      String room, String key) async {
+    _requireDeviceOwner(home);
+    return _registrySession((token) async {
+      final result = _confirmedDevice(await _api.registryWrite(
+        'POST', _devicePath(home.id), token,
+        {'device_type': type, 'name': name, 'room': room},
+        idempotencyKey: key,
+      ), home.id);
+      if (result.lifecycle != 'pending' || result.isActive || result.isOnline ||
+          result.name != name || result.room != room || result.deviceType != type) {
+        throw const ApiException('Nie potwierdzono rejestracji urządzenia.');
+      }
+      return result;
+    });
+  }
+
+  Future<Device> editDevice(Home home, Device device, String name, String room) async {
+    _requireDeviceOwner(home, device);
+    return _registrySession((token) async {
+      final result = _confirmedDevice(await _api.registryWrite(
+        'PATCH', _devicePath(home.id, device.id), token,
+        {'name': name, 'room': room}, revision: device.revision,
+      ), home.id, id: device.id);
+      if (result.revision != device.revision! + 1 ||
+          result.name != name || result.room != room) {
+        throw const ApiException('Nie potwierdzono edycji urządzenia.');
+      }
+      return result;
+    });
+  }
+
+  Future<Device> retireDevice(Home home, Device device, String key) async {
+    _requireDeviceOwner(home, device);
+    return _registrySession((token) async {
+      final result = _confirmedDevice(await _api.registryWrite(
+        'POST', '${_devicePath(home.id, device.id)}/retire', token,
+        {'reason': 'Wycofanie przez właściciela'}, idempotencyKey: key,
+        revision: device.revision,
+      ), home.id, id: device.id);
+      if (result.lifecycle != 'retired' || result.isActive || result.isOnline) {
+        throw const ApiException('Nie potwierdzono wycofania urządzenia.');
+      }
+      return result;
+    });
+  }
+
+  // This screen only issues the owner's one-time secret. Claim stays on the
+  // local simulator/USB adapter; MQTT credentials never enter Flutter.
+  Future<({String secret, int expiresInSeconds})> beginDevicePairing(
+      Home home, Device device) async {
+    _requireDeviceOwner(home, device);
+    if (device.lifecycle != 'pending') {
+      throw const ApiException('Urządzenie nie oczekuje na parowanie.', statusCode: 409);
+    }
+    final uri = Uri.parse(AppConfig.apiBaseUrl);
+    if (uri.scheme != 'https' && !(uri.scheme == 'http' &&
+        const ['127.0.0.1', 'localhost', '::1', '10.0.2.2'].contains(uri.host))) {
+      throw const ApiException('Parowanie wymaga lokalnego połączenia lub HTTPS.');
+    }
+    return _registrySession((token) async {
+      final raw = await _api.postAuthorized(
+        '${_devicePath(home.id, device.id)}/pairing', token,
+      );
+      final secret = raw['pairing_secret'];
+      final expiry = raw['expires_in_seconds'];
+      if (secret is! String || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(secret) ||
+          expiry is! int || expiry <= 0 || expiry > 600) {
+        throw const ApiException('Nieprawidłowa odpowiedź parowania.');
+      }
+      return (secret: secret, expiresInSeconds: expiry);
     });
   }
 
