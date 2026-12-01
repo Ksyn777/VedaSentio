@@ -5,6 +5,10 @@ from itertools import count
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import getpass
+import ipaddress
+import re
+import sys
 import json
 import os
 from pathlib import Path
@@ -59,7 +63,50 @@ def main():
     parser.add_argument("--confirm-isolated",action="store_true")
     parser.add_argument("--binary-directory",required=True,type=Path)
     parser.add_argument("--report",type=Path,help="New JSON report file; written only after successful cleanup.")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--lab",action="store_true",help="Interactive disposable research server.")
+    mode.add_argument("--lab-smoke",action="store_true",help="Non-interactive loopback startup check.")
+    parser.add_argument("--lan-ip",help="Explicit private host IPv4 for MQTT/TLS only.")
+    parser.add_argument("--broker-name",help="Local DNS name resolving to --lan-ip.")
+    parser.add_argument("--confirm-lan-firewall",action="store_true")
+    parser.add_argument("--ca-out",type=Path,help="New public CA file outside the repository.")
     args=parser.parse_args()
+    lab=args.lab or args.lab_smoke
+    if lab and args.report is not None:
+        raise RuntimeError("Interactive/startup modes do not produce SOFTWARE E2E reports.")
+    if not args.lab and (args.lan_ip or args.broker_name or args.confirm_lan_firewall or args.ca_out):
+        raise RuntimeError("LAN/CA options require interactive --lab.")
+    if args.lab and (not sys.stdin.isatty() or not sys.stderr.isatty()):
+        raise RuntimeError("Interactive lab needs a real terminal.")
+    if not args.confirm_isolated:
+        raise RuntimeError("Explicit QA confirmation required.")
+    if args.ca_out is not None:
+        args.ca_out=args.ca_out.resolve()
+        if args.ca_out.is_relative_to(ROOT.resolve()) or args.ca_out.exists() or not args.ca_out.parent.is_dir():
+            raise RuntimeError("CA output must be a new file outside the repository, in an existing directory.")
+    if args.lan_ip:
+        lan=ipaddress.IPv4Address(args.lan_ip)
+        private=any(lan in ipaddress.IPv4Network(net) for net in
+                    ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+        if not private or not args.confirm_lan_firewall or not args.ca_out:
+            raise RuntimeError("LAN requires RFC1918 IPv4, explicit firewall confirmation and CA export.")
+        if not args.broker_name or len(args.broker_name)>253 or not all(
+                re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?",label)
+                for label in args.broker_name.split(".")):
+            raise RuntimeError("A valid local DNS broker name is required.")
+        if not any(row[4][0]==str(lan) for row in
+                   socket.getaddrinfo(args.broker_name,None,socket.AF_INET)):
+            raise RuntimeError("Local DNS name must resolve to the selected host IP.")
+        args.lan_ip=str(lan)
+        with socket.socket() as check:
+            check.bind((args.lan_ip,0))
+    elif args.broker_name or args.confirm_lan_firewall:
+        raise RuntimeError("Broker name/firewall confirmation require --lan-ip.")
+    lab_password=None
+    if args.lab:
+        lab_password=getpass.getpass("Password for lab@example.invalid (at least 12 characters): ")
+        if len(lab_password)<12 or len(lab_password)>128 or any(ord(c)<32 for c in lab_password):
+            raise RuntimeError("Invalid lab password.")
     if args.report is not None and (args.report.exists() or not args.report.parent.is_dir()):
         raise RuntimeError("Report must be a new file in an existing directory.")
     if not args.confirm_isolated:raise RuntimeError("Explicit QA confirmation required.")
@@ -74,6 +121,13 @@ def main():
     openssl=shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
     before=inventory();qa_id=secrets.token_hex(6);name="vsqa-"+qa_id;db_name="vs74_"+qa_id
     db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
+    while len({db_port,mqtt_port,api_port})!=3:
+        db_port,mqtt_port,api_port=free_port(),free_port(),free_port()
+    mqtt_publish=["-p",f"127.0.0.1:{mqtt_port}:8883"]
+    if args.lan_ip:
+        with socket.socket() as check:
+            check.bind((args.lan_ip,mqtt_port))
+        mqtt_publish += ["-p",f"{args.lan_ip}:{mqtt_port}:8883"]
     owned=[];network=None;volume=None;process=None;log=None
     scenarios=[]
     print("[MQTT SECURITY QA] ID "+qa_id,flush=True)
@@ -83,7 +137,9 @@ def main():
             ca=folder/"ca.pem";cert=folder/"server.pem";key=folder/"server.key"
             run([openssl,"req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=VedaSentio disposable QA CA","-keyout",folder/"ca.key","-out",ca])
             run([openssl,"req","-newkey","rsa:2048","-nodes","-subj","/CN=127.0.0.1","-keyout",key,"-out",folder/"server.csr"])
-            (folder/"ext.cnf").write_text("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n",encoding="ascii")
+            san="IP:127.0.0.1"
+            if args.lan_ip:san+=",IP:"+args.lan_ip+",DNS:"+args.broker_name
+            (folder/"ext.cnf").write_text("subjectAltName="+san+"\nextendedKeyUsage=serverAuth\n",encoding="ascii")
             run([openssl,"x509","-req","-in",folder/"server.csr","-CA",ca,"-CAkey",folder/"ca.key","-CAcreateserial","-days","1","-extfile",folder/"ext.cnf","-out",cert])
             (folder/"index").write_text("")
             (folder/"serial").write_text("1000")
@@ -116,7 +172,7 @@ def main():
             broker=docker("run","-d","--name",name+"-mqtt","--network",name,"--user","1883:1883",
               "--label","org.vedasentio.qa="+qa_id,"--label","org.vedasentio.qa.role=mqtt",
               "--mount","type=volume,src="+volume+",dst=/mosquitto/config","--tmpfs","/mosquitto/data:uid=1883,gid=1883,mode=0700",
-              "-p",f"127.0.0.1:{mqtt_port}:8883","--entrypoint","sh",IMAGE,
+              *mqtt_publish,"--entrypoint","sh",IMAGE,
               "-c","while [ ! -f /mosquitto/config/ready ]; do sleep 1; done; exec mosquitto -c /mosquitto/config/qa.conf").stdout.strip()
             owned.append((broker,"mqtt"))
             docker("exec","-u","0",broker,"sh","-c","chown 1883:1883 /mosquitto/config; chmod 700 /mosquitto/config")
@@ -144,7 +200,10 @@ def main():
                 return docker("exec","-i",db,"psql","-X","-U","qa","-d",db_name,"-v","ON_ERROR_STOP=1","-At",data=statement).stdout.strip()
             wait_for(lambda:docker("exec",db,"pg_isready","-U","qa","-d",db_name,check=False).returncode==0,"PostgreSQL")
             for migration in sorted((ROOT/"database").glob("0*_*.sql")):sql(migration.read_text(encoding="utf-8-sig"))
-            sql((ROOT/"database/dev_seed.sql").read_text(encoding="utf-8-sig"))
+            if lab:
+                sql("INSERT INTO homes(id,name) VALUES ('home_001','Stanowisko testowe');")
+            else:
+                sql((ROOT/"database/dev_seed.sql").read_text(encoding="utf-8-sig"))
             def backend_client():return Client(mqtt_port,ca,"backend",env["VEDASENTIO_MQTT_PASSWORD"],"backend_probe")
             def broker_ready():
                 with backend_client():return True
@@ -158,6 +217,10 @@ def main():
                 value=json.loads(output.read_text()) if output.exists() else None
                 output.unlink(missing_ok=True);return value
             native("ping");expect(True,"native Paho verified TLS")
+            if args.lan_ip:
+                with Client(mqtt_port,ca,"backend",env["VEDASENTIO_MQTT_PASSWORD"],
+                            "lab_dns_probe",server_name=args.broker_name):
+                    expect(True,"broker certificate verifies local DNS name via loopback")
             for overrides in [{"VEDASENTIO_MQTT_CA_FILE":str(folder/"wrong.pem")},{"VEDASENTIO_MQTT_CA_FILE":""},{"VEDASENTIO_MQTT_HOST":"localhost"}]:
                 native("ping",ok=False,overrides=overrides)
             expect(True,"Paho rejects wrong/missing CA and wrong hostname")
@@ -181,16 +244,39 @@ def main():
                 if code!=expected:raise AssertionError(f"HTTP {method} expected {expected}, got {code}")
                 return json.loads(data) if data else None
             wait_for(lambda:http("GET","/api/health"),"native backend")
-            user_env=dict(env,VEDASENTIO_NEW_USER_EMAIL="security@example.invalid",VEDASENTIO_NEW_USER_PASSWORD=secrets.token_hex(24),
+            email="lab@example.invalid" if lab else "security@example.invalid"
+            user_env=dict(env,VEDASENTIO_NEW_USER_EMAIL=email,VEDASENTIO_NEW_USER_PASSWORD=lab_password or secrets.token_hex(24),
               VEDASENTIO_NEW_USER_FIRST_NAME="Security",VEDASENTIO_NEW_USER_LAST_NAME="QA",VEDASENTIO_NEW_USER_PHONE="+48000000000",
               VEDASENTIO_NEW_USER_HOME_ID="home_001",VEDASENTIO_NEW_USER_ROLE="owner")
             run([binary/("vedasentio_create_dev_user"+suffix)],env=user_env)
-            token=http("POST","/api/auth/login",{"email":"security@example.invalid","password":user_env["VEDASENTIO_NEW_USER_PASSWORD"]})["access_token"]
+            token=http("POST","/api/auth/login",{"email":email,"password":user_env["VEDASENTIO_NEW_USER_PASSWORD"]})["access_token"]
             def post(path,body,expected=201,revision=None):
                 raw=secrets.token_hex(16)
                 headers={"Idempotency-Key":f"{raw[:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"}
                 if revision is not None:headers["If-Match"]='"'+str(revision)+'"'
                 return http("POST",path,body,token,headers,expected)
+            if lab:
+                expect(bool(token),"isolated lab owner login")
+                if args.lab_smoke:
+                    expect(bool(post("/api/homes",{"name":"Lab smoke"})["id"]),"lab owner creates home")
+                    print("[LAB] Loopback startup checks completed; cleanup follows.",flush=True)
+                    return
+                if args.ca_out:
+                    with args.ca_out.open("xb") as public_ca:
+                        public_ca.write(ca.read_bytes())
+                print("[LAB] Disposable research session; all data is synthetic/test data.",flush=True)
+                print("[LAB] API "+api,flush=True)
+                print("[LAB] MQTT/TLS 127.0.0.1:"+str(mqtt_port),flush=True)
+                if args.lan_ip:
+                    print("[LAB] MQTT/TLS LAN "+args.broker_name+":"+str(mqtt_port)+
+                          " (host IPv4 "+args.lan_ip+"); external device connection NOT TESTED.",flush=True)
+                print("[LAB] Login: "+email+"; password entered privately.",flush=True)
+                print("[LAB] Public CA: "+str(args.ca_out or ca),flush=True)
+                print("[LAB] No FCM. No LAN HTTP. Certificate valid for one day; data lost on exit.",flush=True)
+                input("Keep this terminal open; press Enter to end and clean up your session. ")
+                if process.poll() is not None:
+                    raise RuntimeError("Lab backend exited during the session.")
+                return
             homes=[post("/api/homes",{"name":"Security QA "+str(i)})["id"] for i in range(2)]
             def create_device(profile,home=homes[0]):
                 return home,post("/api/homes/"+home+"/devices",{"name":"Security QA","device_type":profile})["id"]
