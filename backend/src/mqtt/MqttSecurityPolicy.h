@@ -5,13 +5,16 @@
 
 inline bool profile_allows_event(const std::string &profile, const std::string &event)
 {
-    constexpr std::array<std::array<const char *, 3>, 6> profiles{
+    constexpr std::array<std::array<const char *, 3>, 9> profiles{
         {{"door_contact", "door_opened", "door_closed"},
          {"sos_button", "sos_pressed", "sos_resolved"},
          {"flood_sensor", "flood_detected", "flood_cleared"},
          {"smoke_detector", "smoke_detected", "smoke_cleared"},
          {"co_detector", "co_detected", "co_cleared"},
-         {"gas_detector", "gas_detected", "gas_cleared"}}};
+         {"gas_detector", "gas_detected", "gas_cleared"},
+         {"pir_sensor", "motion_detected", "motion_cleared"},
+         {"temperature_sensor", "temperature_reading", "temperature_reading"},
+         {"humidity_sensor", "humidity_reading", "humidity_reading"}}};
     const std::string canonical = profile == "gas_sensor"     ? "gas_detector"
                                   : profile == "co_sensor"    ? "co_detector"
                                   : profile == "smoke_sensor" ? "smoke_detector"

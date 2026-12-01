@@ -52,6 +52,9 @@ class Device {
       'co_detector' => 'Czujnik CO',
       'gas_detector' => 'Czujnik gazu',
       'flood_sensor' => 'Czujnik zalania',
+      'pir_sensor' => 'Czujnik ruchu PIR',
+      'temperature_sensor' => 'Czujnik temperatury',
+      'humidity_sensor' => 'Czujnik wilgotności',
       _ => deviceType.isEmpty ? 'Urządzenie' : deviceType,
     };
   }

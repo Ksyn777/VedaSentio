@@ -585,7 +585,7 @@ class _HomeDetailsScreenState
           status: safetyStatus,
           activeAlarmCount: data.activeAlarms.length,
           offlineDeviceCount: offlineDeviceCount,
-          hasActiveDevices: activeDeviceCount > 0,
+          hasActiveDevices: data.devices.any((d) => d.isActive && d.lifecycle != 'paired'),
           isStale: _errorMessage != null,
         ),
         const SizedBox(
@@ -723,7 +723,7 @@ class _HomeDetailsScreenState
 
               if (device.lifecycle == 'pending') {
                 statusText = 'Oczekuje na parowanie';
-              } else if (device.lifecycle == 'paired' && !device.isActive) {
+              } else if (device.lifecycle == 'paired') {
                 statusText = 'Sparowano — oczekuje na heartbeat';
               } else if (device.lifecycle == 'retired') {
                 statusText = device.revocationPending ? 'Wycofano — cofanie dostępu MQTT' : 'Wycofano';
@@ -735,6 +735,9 @@ class _HomeDetailsScreenState
                 statusText = 'Online • brak zapisanych zdarzeń';
               } else {
                 statusText = 'Online • ${latest.displayType}';
+                if (latest.eventType == 'temperature_reading' || latest.eventType == 'humidity_reading') {
+                  statusText += ' ${latest.displayValue}';
+                }
               }
 
               String lastSeenText = 'Brak kontaktu z urządzeniem';

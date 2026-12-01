@@ -55,6 +55,10 @@ class SensorEvent {
         'Wykryto zalanie',
       'flood_cleared' =>
         'Zalanie niewykrywane',
+      'motion_detected' => 'Wykryto ruch',
+      'motion_cleared' => 'Brak wykrywanego ruchu',
+      'temperature_reading' => 'Temperatura',
+      'humidity_reading' => 'Wilgotność względna',
       _ => eventType.isEmpty
           ? 'Zdarzenie'
           : eventType,
@@ -66,6 +70,12 @@ class SensorEvent {
 
     if (currentValue == null) {
       return '';
+    }
+
+    if (eventType == 'temperature_reading' || eventType == 'humidity_reading') {
+      if (currentValue is! num || !currentValue.isFinite) return 'Nieprawidłowy odczyt';
+      final unit = eventType == 'temperature_reading' ? '°C' : '%';
+      return '${currentValue.toStringAsFixed(1)} $unit';
     }
 
     if (currentValue is bool) {

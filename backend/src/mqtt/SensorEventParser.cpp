@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <cmath>
 #include <cctype>
 #include <sstream>
 #include <stdexcept>
@@ -13,7 +14,7 @@ namespace
 constexpr std::size_t MAX_PAYLOAD_SIZE = 4096;
 constexpr std::size_t MAX_ID_LENGTH = 64;
 
-const std::array<const char*, 13> SUPPORTED_EVENT_TYPES = {
+const std::array<const char*, 17> SUPPORTED_EVENT_TYPES = {
     "heartbeat",
     "door_opened",
     "door_closed",
@@ -26,7 +27,11 @@ const std::array<const char*, 13> SUPPORTED_EVENT_TYPES = {
     "gas_detected",
     "gas_cleared",
     "flood_detected",
-    "flood_cleared"
+    "flood_cleared",
+    "motion_detected",
+    "motion_cleared",
+    "temperature_reading",
+    "humidity_reading"
 };
 
 std::vector<std::string> split_topic(
@@ -92,6 +97,7 @@ bool expected_boolean_value(
 )
 {
     return
+        event_type == "motion_detected" ||
         event_type == "heartbeat" ||
         event_type == "door_opened" ||
         event_type == "sos_pressed" ||
@@ -325,25 +331,24 @@ SensorEvent parse_sensor_event(
         );
     }
 
-    if (
-        !json.contains("value") ||
-        !json["value"].is_boolean()
-    )
+    if (!json.contains("value"))
+        throw std::runtime_error("Missing value.");
+    const auto& value = json["value"];
+    if (event_type == "temperature_reading" || event_type == "humidity_reading")
     {
-        throw std::runtime_error(
-            "Payload field 'value' is required "
-            "and must be a boolean."
-        );
+        if (!value.is_number())
+            throw std::runtime_error("Measurement requires a JSON number.");
+        const double reading = value.get<double>();
+        // Broad prototype validation bounds, not clinical or alarm thresholds.
+        const bool temperature = event_type == "temperature_reading";
+        if (!std::isfinite(reading) || reading < (temperature ? -50.0 : 0.0) ||
+            reading > 100.0)
+            throw std::runtime_error("Measurement outside supported range.");
     }
-
-    const bool value =
-        json["value"].get<bool>();
-
-    if (value != expected_boolean_value(event_type))
+    else if (!value.is_boolean() ||
+             value.get<bool>() != expected_boolean_value(event_type))
     {
-        throw std::runtime_error(
-            "Payload field 'value' does not match event_type."
-        );
+        throw std::runtime_error("Boolean value does not match event_type.");
     }
 
     if (
