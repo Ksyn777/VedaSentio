@@ -1,3 +1,5 @@
+#include <WiFi.h>
+#include <time.h>
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -59,6 +61,17 @@ void networkTask(void*) {
             }
             if (ok) publish_retry.reset();
             else publish_retry.failed(millis());
+        }
+        static uint32_t last_diag = 0;
+        if (millis() - last_diag >= 5000) {
+            last_diag = millis();
+            Serial.printf(
+                "[DIAG] WiFi=%d IP=%s NTP=%d MQTT=%d\n",
+                (int)WiFi.status(),
+                WiFi.localIP().toString().c_str(),
+                (int)(time(nullptr) >= 1704067200),
+                getMqttClient().state()
+            );
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
