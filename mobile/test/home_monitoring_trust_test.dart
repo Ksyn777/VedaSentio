@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vedasentio_mobile/models/alarm.dart';
+import 'package:vedasentio_mobile/models/activity_analysis.dart';
 import 'package:vedasentio_mobile/models/device.dart';
 import 'package:vedasentio_mobile/models/home.dart';
 import 'package:vedasentio_mobile/models/home_details_data.dart';
@@ -74,6 +75,17 @@ HomeDetailsData _data({
 class _FakeAuth extends AuthService {
   _FakeAuth(this.fetches);
   final List<Future<HomeDetailsData> Function()> fetches;
+
+  @override
+  Future<ActivityAnalysisData> loadActivityAnalysis(String homeId) async =>
+      ActivityAnalysisData(
+        homeId: homeId,
+        latest: const ActivityWindow(
+          startEpoch: 0, endEpoch: 3600, status: 'unknown',
+          reason: 'no_completed_observation', trainingSamples: 0,
+        ),
+        history: const [],
+      );
 
   @override
   Future<HomeDetailsData> loadHomeDetails(

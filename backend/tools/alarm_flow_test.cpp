@@ -650,6 +650,72 @@ int main()
             throw std::runtime_error("Resolved device_offline alarm was not preserved in history.");
         }
 
+        // Verify bounded keyset pagination against real PostgreSQL, including
+        // exhaustion and stable ordering, without changing history semantics.
+        const auto first_page = alarms.get_alarms(home_id, false, 1, 0);
+        if (first_page.size() != 1)
+            throw std::runtime_error("Missing first alarm page.");
+        const auto second_page =
+            alarms.get_alarms(home_id, false, 1, first_page.front().id);
+        if (second_page.size() != 1 ||
+            second_page.front().id <= first_page.front().id)
+            throw std::runtime_error("Alarm cursor did not advance.");
+        const auto offline_a = alarms.open_device_offline_alarm(home_id, door_device_id);
+        const auto offline_b = alarms.open_device_offline_alarm(home_id, sos_device_id);
+        if (!offline_a || !offline_b)
+            throw std::runtime_error("Could not create pagination fixtures.");
+        const auto active_page = alarms.get_alarms(home_id, true, 1, 0);
+        if (active_page.size() != 1 || active_page.front().id != offline_a->id)
+            throw std::runtime_error("Active cursor did not filter history.");
+        const auto active_next =
+            alarms.get_alarms(home_id, true, 1, active_page.front().id);
+        if (active_next.size() != 1 || active_next.front().id != offline_b->id)
+            throw std::runtime_error("Missing second active alarm.");
+        if (!alarms.get_alarms(home_id, true, 1, offline_b->id).empty())
+            throw std::runtime_error("Active cursor did not exhaust.");
+        if (!alarms.get_alarms(home_id + "_foreign", true, 1, 0).empty())
+            throw std::runtime_error("Alarm cursor leaked another home.");
+        std::cout << "[ALARM-TEST] Cursor pagination OK.\n";
+
+        // A pending device and a retired device cannot ingest events or
+        // change last_seen; retiring must not manufacture a sensor recovery.
+        {
+            pqxx::connection conn(conninfo);
+            pqxx::work tx(conn);
+            tx.exec("INSERT INTO devices(home_id,id,device_type,name,is_active,lifecycle) "
+                    "VALUES($1,'pending_test','door_contact','Pending test',false,'pending')",
+                    pqxx::params{home_id});
+            tx.exec("UPDATE devices SET is_active=false,lifecycle='retired' WHERE home_id=$1 AND id=$2",
+                    pqxx::params{home_id,door_device_id});
+            tx.commit();
+        }
+        for (const auto& device : {std::string("pending_test"),door_device_id})
+        {
+            bool rejected=false;
+            try { database.validate_device(home_id,device); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive device validated.");
+            rejected=false;
+            try { database.update_device_last_seen(home_id,device); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive last_seen was updated.");
+            auto blocked=door_opened;
+            blocked.device_id=device;
+            blocked.topic="vedasentio/"+home_id+"/"+device+"/event";
+            rejected=false;
+            try { database.save_event(blocked); }
+            catch (const std::runtime_error&) { rejected=true; }
+            if (!rejected) throw std::runtime_error("Inactive event was stored.");
+        }
+        if (alarms.resolve_device_offline_alarm(home_id,door_device_id))
+            throw std::runtime_error("Retired device falsely recovered.");
+        if (alarms.open_device_offline_alarm(home_id,"pending_test"))
+            throw std::runtime_error("Pending device falsely generated offline alarm.");
+        const auto remaining=alarms.get_alarms(home_id,true,10);
+        if (remaining.size()!=2)
+            throw std::runtime_error("Retirement changed unresolved alarms.");
+        std::cout << "[ALARM-TEST] Pending/retired ingest and alarm guards OK.\n";
+
         std::cout << "[ALARM-TEST] Device offline alarm cycle OK.\n";
         std::cout << "[ALARM-TEST] ALL ALARM FLOW TESTS OK.\n";
 

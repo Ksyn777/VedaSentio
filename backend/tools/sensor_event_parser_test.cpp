@@ -63,7 +63,7 @@ int main()
 {
     try
     {
-        const std::array<std::pair<std::string, bool>, 13>
+        const std::array<std::pair<std::string, bool>, 15>
             supported_events = {{
                 {"heartbeat", true},
                 {"door_opened", true},
@@ -77,7 +77,9 @@ int main()
                 {"gas_detected", true},
                 {"gas_cleared", false},
                 {"flood_detected", true},
-                {"flood_cleared", false}
+                {"flood_cleared", false},
+                {"motion_detected", true},
+                {"motion_cleared", false}
             }};
 
         for (const auto& [event_type, value] : supported_events)
@@ -223,6 +225,24 @@ int main()
             expect_rejected(topic, std::string("{\"timestamp\":\"") + invalid_time +
                 "\",\"event_type\":\"heartbeat\",\"value\":true}");
         }
+        const auto measurement = [](const std::string& kind, const std::string& value) {
+            return "{\"timestamp\":\"2026-11-22T08:30:00Z\",\"event_type\":\"" +
+                kind + "\",\"value\":" + value + "}";
+        };
+        for (const auto& pair : {std::pair{"temperature_reading", "-12.5"},
+                                 std::pair{"temperature_reading", "21.25"},
+                                 std::pair{"humidity_reading", "0"},
+                                 std::pair{"humidity_reading", "100"}})
+        {
+            const auto event = parse_sensor_event(topic, measurement(pair.first, pair.second));
+            require(event.event_type == pair.first && event.value_json == pair.second,
+                    "Numeric measurement must retain value.");
+        }
+        for (const char* invalid : {"true", "\"21.5\"", "null", "-51", "101", "1e999"})
+            expect_rejected(topic, measurement("temperature_reading", invalid));
+        for (const char* invalid : {"false", "\"50\"", "-0.1", "100.1"})
+            expect_rejected(topic, measurement("humidity_reading", invalid));
+        expect_rejected(topic, measurement("motion_detected", "1"));
         std::string limit_payload = valid_payload;
         limit_payload.append(4096 - limit_payload.size(), ' ');
         (void)parse_sensor_event(topic, limit_payload);

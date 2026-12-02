@@ -4,6 +4,10 @@
 
 > **Stan na 23.11.2026:** `master` zawiera już poprawki monitoringu i historii Fluttera, rotację tokenów FCM oraz testowany parser odpowiedzi `UNREGISTERED` (PR #47–#50). PR #52 dodał do `master` autoryzowane wyrejestrowanie tokena FCM przy wylogowaniu i zmianie konta, wraz z ostrzeżeniem, jeśli serwer nie potwierdzi dezaktywacji. **Nie przeprowadzono jeszcze odbioru FCM na prawdziwym telefonie.** Ten przewodnik opisuje aktualne pliki i komendy; część scenariuszy nadal wymaga lokalnego odbioru.
 
+## Aktualny odbiór prototypu (#83)
+
+Dla kandydata końcowego po PR #105 użyj [instrukcji końcowego odbioru](docs/qa/final-software-acceptance.md) i [lokalnego stanowiska TLS](docs/qa/local-lab-server.md). Poniższe wcześniejsze instrukcje Compose/plaintext opisują starsze środowisko developerskie, **nie uruchamiaj go do odbioru LAN ani nie podmieniaj działających kontenerów**. Wyniki CI nie zastępują ręcznego odbioru aplikacji i fizycznych pomiarów.
+
 ## Architektura
 
 ```text
@@ -30,6 +34,8 @@ ESP32 / testowy publikator
 ## Szybki start na Windows — tylko środowisko lokalne
 
 Wymagane: **Git, PowerShell, Docker Desktop**, Visual Studio z narzędziami C++ i CMake, vcpkg oraz Flutter SDK (dla aplikacji mobilnej); do testów Androida także emulator lub telefon z `adb`. Nie jest potrzebny fizyczny ESP32. Komendy uruchamiaj z **katalogu głównego repozytorium**, w osobnej kopii developerskiej — nie na komputerze produkcyjnym.
+
+Osobny zestaw obok działających usług: [izolowane QA na jednym Windows 11](docs/qa/isolated-software-demo.md).
 
 ### 1. Pobierz repozytorium i ustaw lokalną konfigurację
 

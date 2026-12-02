@@ -1,56 +1,28 @@
 #include "DoorSensor.h"
+#include <Arduino.h>
 
-static const int KONTAKTRON_PIN = 19;
-static const unsigned long debounceDelay = 200;
-
-static int confirmedDoorState = -1;
-static int lastRawPinState = -1;
-static unsigned long lastDebounceTime = 0;
-
-void initDoorSensor() {
-  pinMode(KONTAKTRON_PIN, INPUT_PULLUP);
-  delay(10);
-
-  int initialReading = digitalRead(KONTAKTRON_PIN);
-
-  lastRawPinState    = initialReading;
-  confirmedDoorState = initialReading;
-  lastDebounceTime   = millis();
-
-  Serial.print("Czujnik drzwi zainicjalizowany. Stan początkowy: ");
-  Serial.println((initialReading == HIGH) ? "OTWARTE" : "ZAMKNIĘTE");
+namespace {
+int input_pin = 19;
+constexpr int reset_pin = 18;
+bool active_high = true;
+firmware::Profile profile = firmware::Profile::door;
+firmware::DebouncedInput input(200), reset_input(2000);
+firmware::SosLatch sos;
 }
 
-DoorEvent checkDoor() {
-  int currentReading = digitalRead(KONTAKTRON_PIN);
-
-  // 1. Wykrycie drgnięcia na pinie -> reset stopera
-  if (currentReading != lastRawPinState) {
-    lastDebounceTime = millis();
-    lastRawPinState = currentReading;
-  }
-
-  // 2. Weryfikacja stabilności przez min. 200 ms
-  if ((millis() - lastDebounceTime) >= debounceDelay) {
-    // Sprawdzamy, czy obecny stabilny stan różni się od OSTATNIO ZATWIERDZONEGO
-    if (currentReading != confirmedDoorState) {
-      if (currentReading == HIGH) {
-        return DOOR_OPENED;
-      } else {
-        return DOOR_CLOSED;
-      }
-    }
-  }
-
-  return DOOR_NO_CHANGE;
+void initInput(const firmware::Config& config) {
+    // Invalid configurations still use a safe default input for the bench.
+    input_pin = 19;
+    profile = config.profile;
+    active_high = config.active_high;
+    pinMode(input_pin, profile == firmware::Profile::pir ? INPUT : INPUT_PULLUP);
+    if (profile == firmware::Profile::sos) pinMode(reset_pin, INPUT_PULLUP);
 }
 
-void confirmDoorEvent(DoorEvent event) {
-  if (event == DOOR_OPENED) {
-    confirmedDoorState = HIGH;
-    Serial.println("[SENSOR] Zdarzenie DOOR_OPENED zatwierdzone.");
-  } else if (event == DOOR_CLOSED) {
-    confirmedDoorState = LOW;
-    Serial.println("[SENSOR] Zdarzenie DOOR_CLOSED zatwierdzone.");
-  }
+firmware::Snapshot sampleInput() {
+    const auto now = millis();
+    const auto sample = input.sample((digitalRead(input_pin) == HIGH) == active_high, now);
+    if (profile != firmware::Profile::sos) return sample;
+    const auto reset = reset_input.sample(digitalRead(reset_pin) == LOW, now);
+    return sos.update(sample, reset);
 }

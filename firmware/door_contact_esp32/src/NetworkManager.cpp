@@ -1,107 +1,90 @@
 #include "NetworkManager.h"
-
 #include <Arduino.h>
 #include <WiFi.h>
-
-#include "secrets.h"
+#include <WiFiClientSecure.h>
+#include <esp_random.h>
+#include "TimeService.h"
 
 namespace {
-WiFiClient wifiClient;
-PubSubClient mqttClient(wifiClient);
-
-unsigned long lastWifiRetry = 0;
-unsigned long lastMqttRetry = 0;
-
-constexpr unsigned long WIFI_RETRY_INTERVAL = 5000;
-constexpr unsigned long MQTT_RETRY_INTERVAL = 5000;
-
-bool connectWifi() {
-  if (strlen(WIFI_SSID) == 0 || strlen(WIFI_PASSWORD) == 0) {
-    Serial.println("[WIFI] Blad: nazwa sieci lub haslo jest puste.");
-    return false;
-  }
-
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-  Serial.print("[WIFI] Laczenie");
-
-  int counter = 0;
-  while (WiFi.status() != WL_CONNECTED && counter < 20) {
-    delay(250);
-    Serial.print(".");
-    counter++;
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println();
-    Serial.println("[WIFI] Polaczono.");
-    Serial.print("[WIFI] Adres IP: ");
-    Serial.println(WiFi.localIP());
-    return true;
-  }
-
-  Serial.println();
-  Serial.println("[WIFI] Polaczenie nieudane (timeout).");
-  return false;
+WiFiClientSecure tls;
+PubSubClient mqtt(tls);
+const firmware::Config* cfg = nullptr;
+firmware::Retry wifi_retry, mqtt_retry;
+bool wifi_started = false;
+uint32_t wifi_started_at = 0;
+bool wifi_was_connected = false;
 }
 
-bool connectMqtt() {
-  if (!isWifiConnected()) {
-    return false;
-  }
-
-  if (mqttClient.connect(client_id, mqtt_user, mqtt_password)) {
-    Serial.println("[MQTT] Polaczono z brokerem.");
-    return true;
-  }
-
-  Serial.print("[MQTT] Blad polaczenia. Kod: ");
-  Serial.println(mqttClient.state());
-  return false;
-}
-}
-
-void initNetwork() {
-  mqttClient.setServer(mqtt_server, mqtt_port);
-
-  if (connectWifi()) {
-    connectMqtt();
-  }
-}
-
-void updateNetwork() {
-  const unsigned long now = millis();
-
-  if (!isWifiConnected()) {
-    if (now - lastWifiRetry >= WIFI_RETRY_INTERVAL) {
-      lastWifiRetry = now;
-      Serial.println("[WIFI] Ponowna proba polaczenia...");
-      connectWifi();
+void initNetwork(const firmware::Config& config) {
+    cfg = &config;
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(false);
+    tls.setCACert(config.ca_pem);
+    tls.setHandshakeTimeout(5);
+    mqtt.setServer(config.broker_host, config.broker_port);
+    mqtt.setSocketTimeout(3);
+    mqtt.setKeepAlive(20);
+    // 2 x 64-byte identifiers plus JSON and MQTT framing.
+    if (!mqtt.setBufferSize(512)) {
+        cfg = nullptr;
+        Serial.println("[MQTT] Brak pamieci bufora. Siec wstrzymana.");
     }
-    return;
-  }
+}
 
-  if (!isMqttConnected()) {
-    if (now - lastMqttRetry >= MQTT_RETRY_INTERVAL) {
-      lastMqttRetry = now;
-      Serial.println("[MQTT] Ponowna proba polaczenia...");
-      connectMqtt();
+bool isWifiConnected() { return WiFi.status() == WL_CONNECTED; }
+bool isMqttConnected() { return isWifiConnected() && mqtt.connected(); }
+PubSubClient& getMqttClient() { return mqtt; }
+
+bool updateNetwork() {
+    if (!cfg) return false;
+    const uint32_t now = millis();
+    if (!isWifiConnected()) {
+        if (wifi_was_connected) {
+            tls.stop();
+            wifi_was_connected = false;
+            wifi_started = false;
+            wifi_retry.reset();
+            mqtt_retry.reset();
+        }
+        if (wifi_started) {
+            if (firmware::elapsed(now, wifi_started_at, 15000)) {
+                WiFi.disconnect(false, false);
+                wifi_started = false;
+                wifi_retry.failed(now, esp_random());
+            }
+        } else if (wifi_retry.ready(now)) {
+            WiFi.begin(cfg->wifi_ssid, cfg->wifi_password);
+            wifi_started = true;
+            wifi_started_at = millis();
+        }
+        return false;
     }
-    return;
-  }
+    if (!wifi_was_connected) {
+        wifi_was_connected = true;
+        wifi_started = false;
+        wifi_retry.reset();
+        mqtt_retry.reset();
+    }
 
-  mqttClient.loop();
-}
+    updateTimeSynchronization();
+    if (!isTimeSynchronized()) {
+        if (mqtt.connected()) tls.stop();
+        return false;
+    }
 
-bool isWifiConnected() {
-  return WiFi.status() == WL_CONNECTED;
-}
-
-bool isMqttConnected() {
-  return mqttClient.connected();
-}
-
-PubSubClient& getMqttClient() {
-  return mqttClient;
+    if (mqtt.connected() && mqtt.loop()) return false;
+    if (!mqtt_retry.ready(millis())) return false;
+    tls.stop();
+    // TLS CA/name verification is mandatory. No setInsecure or plaintext fallback.
+    if (mqtt.connect(cfg->mqtt_user, cfg->mqtt_user, cfg->mqtt_password)) {
+        mqtt_retry.reset();
+        Serial.println("[MQTT] Polaczenie TLS zestawione.");
+        return true;
+    } else {
+        tls.stop();
+        mqtt_retry.failed(millis(), esp_random());
+        Serial.println("[MQTT] Nie udalo sie polaczyc; ponowienie.");
+        return false;
+    }
 }

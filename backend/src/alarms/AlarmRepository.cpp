@@ -1,4 +1,5 @@
 #include "AlarmRepository.h"
+#include "../mqtt/MqttSecurityPolicy.h"
 
 #include <nlohmann/json.hpp>
 #include <pqxx/pqxx>
@@ -218,10 +219,74 @@ AlarmRepository::AlarmRepository(
 {
 }
 
-std::optional<Alarm> AlarmRepository::process_event(
-    const SensorEvent& event,
-    long long event_id
-) const
+std::optional<Alarm> AlarmRepository::process_event(const SensorEvent &event, long long event_id) const
+{
+    pqxx::connection conn(connection_string_);
+    pqxx::work tx(conn);
+    const auto row = tx.exec("SELECT device_type FROM devices WHERE home_id=$1 AND id=$2 AND is_active AND "
+                             "NOT revocation_pending FOR UPDATE",
+                             pqxx::params{event.home_id, event.device_id});
+    if (row.empty() || !profile_allows_event(row[0][0].as<std::string>(), event.event_type))
+        return std::nullopt;
+    auto result = process_event_in_transaction(tx, event, event_id);
+    tx.commit();
+    return result;
+}
+
+std::optional<Alarm> AlarmRepository::ingest_event(const SensorEvent &event, bool allow_legacy_qa) const
+{
+    pqxx::connection conn(connection_string_);
+    pqxx::work tx(conn);
+    const auto row =
+        tx.exec("SELECT d.device_type,d.lifecycle FROM devices d "
+                "WHERE d.home_id=$1 AND d.id=$2 AND d.is_active AND NOT d.revocation_pending AND ("
+                "($3::boolean AND d.lifecycle IS NULL) OR (d.lifecycle IN ('paired','active') AND EXISTS("
+                "SELECT 1 FROM device_mqtt_credentials c WHERE c.home_id=d.home_id AND c.device_id=d.id AND "
+                "c.state='ready'))) FOR UPDATE",
+                pqxx::params{event.home_id, event.device_id, allow_legacy_qa});
+    if (row.empty() || !profile_allows_event(row[0]["device_type"].as<std::string>(), event.event_type))
+        throw std::runtime_error("Device cannot ingest this event.");
+    if (!row[0]["lifecycle"].is_null() && row[0]["lifecycle"].as<std::string>() == "paired" &&
+        event.event_type != "heartbeat")
+        throw std::runtime_error("First authenticated heartbeat is required.");
+    const auto incoming_rule=rule_for_event(event.event_type);
+    if (incoming_rule && incoming_rule->resolves_alarm) {
+        // UTC timestamp is the only legacy ordering evidence available before #76.
+        // Equal timestamps are ambiguous: preserve the hazard, never guess a clear.
+        const auto newer=tx.exec(
+            "SELECT 1 FROM alarms a JOIN sensor_events e ON e.id=a.last_event_id "
+            "WHERE a.home_id=$1 AND a.device_id=$2 AND a.alarm_type=$3 "
+            "AND a.status IN ('active','acknowledged') AND e.device_timestamp >= $4::timestamptz LIMIT 1",
+            pqxx::params{event.home_id,event.device_id,incoming_rule->alarm_type,event.device_timestamp});
+        if (!newer.empty()) throw std::runtime_error("Stale or ambiguous clear rejected.");
+    }
+    tx.exec("UPDATE devices SET last_seen_at=now(),"
+            "revision=revision+CASE WHEN lifecycle='paired' THEN 1 ELSE 0 END,"
+            "lifecycle=CASE WHEN lifecycle='paired' THEN 'active' ELSE lifecycle END "
+            "WHERE home_id=$1 AND id=$2",
+            pqxx::params{event.home_id, event.device_id});
+    tx.exec(
+        "UPDATE alarms SET status='resolved',resolved_at=now(),resolution_source='sensor',updated_at=now() "
+        "WHERE home_id=$1 AND device_id=$2 AND alarm_type='device_offline' AND status IN "
+        "('active','acknowledged')",
+        pqxx::params{event.home_id, event.device_id});
+    std::optional<Alarm> result;
+    if (event.event_type != "heartbeat")
+    {
+        const auto inserted = tx.exec(
+            "INSERT INTO sensor_events(topic,payload,home_id,device_id,event_type,value,device_timestamp) "
+            "VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::timestamptz) RETURNING id",
+            pqxx::params{event.topic, event.raw_payload, event.home_id, event.device_id, event.event_type,
+                         event.value_json, event.device_timestamp});
+        result = process_event_in_transaction(tx, event, inserted[0][0].as<long long>());
+    }
+    tx.commit();
+    return result;
+}
+
+std::optional<Alarm> AlarmRepository::process_event_in_transaction(pqxx::transaction_base &transaction,
+                                                                   const SensorEvent &event,
+                                                                   long long event_id) const
 {
     const auto rule =
         rule_for_event(
@@ -232,14 +297,6 @@ std::optional<Alarm> AlarmRepository::process_event(
     {
         return std::nullopt;
     }
-
-    pqxx::connection connection(
-        connection_string_
-    );
-
-    pqxx::work transaction(
-        connection
-    );
 
     std::optional<Alarm> newly_opened_alarm;
 
@@ -373,8 +430,6 @@ std::optional<Alarm> AlarmRepository::process_event(
         }
     }
 
-    transaction.commit();
-
     return newly_opened_alarm;
 }
 
@@ -390,6 +445,13 @@ std::optional<Alarm> AlarmRepository::open_device_offline_alarm(
     pqxx::work transaction(
         connection
     );
+
+    // A concurrent retirement must not fabricate a new offline or recovery event.
+    const auto enabled = transaction.exec(
+        "SELECT id FROM devices WHERE home_id=$1 AND id=$2 AND is_active FOR SHARE",
+        pqxx::params{home_id,device_id});
+    if (enabled.empty()) return std::nullopt;
+
 
     const pqxx::result existing =
         transaction.exec(
@@ -466,6 +528,13 @@ bool AlarmRepository::resolve_device_offline_alarm(
         connection
     );
 
+    // A concurrent retirement must not fabricate a new offline or recovery event.
+    const auto enabled = transaction.exec(
+        "SELECT id FROM devices WHERE home_id=$1 AND id=$2 AND is_active FOR SHARE",
+        pqxx::params{home_id,device_id});
+    if (enabled.empty()) return false;
+
+
     const pqxx::result resolved =
         transaction.exec(
             R"SQL(
@@ -507,7 +576,8 @@ bool AlarmRepository::resolve_device_offline_alarm(
 std::vector<Alarm> AlarmRepository::get_alarms(
     const std::string& home_id,
     bool active_only,
-    int limit
+    int limit,
+    std::optional<long long> after_id
 ) const
 {
     limit =
@@ -535,16 +605,13 @@ std::vector<Alarm> AlarmRepository::get_alarms(
         alarm_select_columns() +
         " FROM alarms WHERE home_id = $1 " +
         where_status +
-        " ORDER BY started_at DESC LIMIT $2";
+        (after_id.has_value()
+            ? " AND id > $3 ORDER BY id ASC LIMIT $2"
+            : " ORDER BY started_at DESC, id DESC LIMIT $2");
 
-    const pqxx::result result =
-        transaction.exec(
-            sql,
-            pqxx::params{
-                home_id,
-                limit
-            }
-        );
+    const pqxx::result result = after_id.has_value()
+        ? transaction.exec(sql, pqxx::params{home_id, limit, *after_id})
+        : transaction.exec(sql, pqxx::params{home_id, limit});
 
     std::vector<Alarm> alarms;
     alarms.reserve(

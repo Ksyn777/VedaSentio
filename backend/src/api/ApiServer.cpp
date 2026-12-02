@@ -6,6 +6,7 @@
 #include "../model/Alarm.h"
 #include "../model/User.h"
 #include "../users/UserRepository.h"
+#include "../mqtt/DeviceSecurityService.h"
 
 #include <httplib.h>
 
@@ -15,6 +16,7 @@
 
 #include <iostream>
 #include <optional>
+#include <regex>
 #include <string>
 #include <unordered_map>
 
@@ -375,18 +377,136 @@ bool require_home_access(
 
     return false;
 }
+nlohmann::json registry_device_json(const Device& d)
+{
+    return {
+        {"home_id",d.home_id},{"id",d.id},{"device_type",d.device_type},{"name",d.name},
+        {"is_active",d.is_active},{"is_online",d.is_online},
+        {"last_seen_at",d.last_seen_at.empty()?nlohmann::json(nullptr):nlohmann::json(d.last_seen_at)},
+        {"created_at",d.created_at},{"room",d.room},{"lifecycle",d.lifecycle},
+        {"connection",d.connection},{"firmware_version",d.firmware_version.empty()?nlohmann::json(nullptr):nlohmann::json(d.firmware_version)},
+        {"test_status",d.test_status},{"test_provenance",d.test_provenance},
+        {"updated_at",d.updated_at},{"legacy",d.legacy},
+        {"revocation_pending",d.revocation_pending},{"revision",d.revision}
+    };
+}
+
+bool registry_id(const std::string& id)
+{
+    static const std::regex pattern("^[A-Za-z0-9_-]{1,64}$");
+    return std::regex_match(id,pattern);
+}
+
+void registry_text(const nlohmann::json& body, const char* field,
+                   std::size_t max_chars, bool allow_empty = false)
+{
+    if (!body.contains(field) || !body[field].is_string())
+        throw RegistryError(400,"invalid_field","Invalid text field.");
+    const auto value=body[field].get<std::string>();
+    std::size_t count=0;
+    bool nonspace=false;
+    for (unsigned char ch:value) {
+        if (ch<32 || ch==127)
+            throw RegistryError(400,"invalid_field","Control characters are not allowed.");
+        if ((ch&0xc0)!=0x80) ++count;
+        if (ch!=' ') nonspace=true;
+    }
+    if (count>max_chars || (!allow_empty && !nonspace))
+        throw RegistryError(400,"invalid_field","Invalid text length.");
+}
+
+nlohmann::json registry_body(const httplib::Request& request,const std::string& action)
+{
+    if (request.body.size()>8192)
+        throw RegistryError(400,"invalid_body","Request body too large.");
+    const auto body=nlohmann::json::parse(request.body,nullptr,false);
+    if (!body.is_object())
+        throw RegistryError(400,"invalid_body","Expected JSON object.");
+    for (auto it=body.begin();it!=body.end();++it) {
+        const auto& key=it.key();
+        const bool valid=action=="retire_device"?key=="reason":
+            action=="create_device"?(key=="name"||key=="room"||key=="device_type"):
+            action=="edit_device"?(key=="name"||key=="room"):key=="name";
+        if (!valid) throw RegistryError(400,"invalid_field","Unexpected field.");
+    }
+    if (action=="retire_device") {
+        registry_text(body,"reason",200);
+    } else {
+        if (action!="edit_device" || body.contains("name")) registry_text(body,"name",100);
+        if (body.contains("room")) registry_text(body,"room",100,true);
+        if (action=="edit_device" && body.empty())
+            throw RegistryError(400,"invalid_body","At least one field required.");
+        if (action=="create_device") {
+            registry_text(body,"device_type",64);
+            const auto type=body["device_type"].get<std::string>();
+            if (type!="door_contact" && type!="sos_button" && type!="flood_sensor" &&
+                type!="smoke_detector" && type!="co_detector" && type!="gas_detector" &&
+                type!="pir_sensor" && type!="temperature_sensor" && type!="humidity_sensor")
+                throw RegistryError(400,"invalid_type","Unsupported device type.");
+        }
+    }
+    return body;
+}
+
+void registry_command(Database& db, UserRepository& users, JwtService& jwt,
+    const httplib::Request& request, httplib::Response& response,
+    const std::string& action, const std::string& home, const std::string& device,
+    int success)
+{
+    const auto user=authenticated_user(request,response,users,jwt);
+    if (!user) return;
+    try {
+        if ((!home.empty()&&!registry_id(home)) || (!device.empty()&&!registry_id(device)))
+            throw RegistryError(400,"invalid_id","Invalid resource ID.");
+        // Check scope before validation and repeat within the write transaction.
+        if (!home.empty()) {
+            const auto role=home_role(user->id,home,users);
+            if (!role || *role!="owner")
+                throw RegistryError(403,"forbidden","Owner role required.");
+        }
+        const bool idem=action=="create_home"||action=="create_device"||action=="retire_device";
+        const bool versioned=action=="edit_home"||action=="edit_device"||action=="retire_device";
+        std::string key;
+        long long revision=0;
+        if (idem) {
+            key=request.get_header_value("Idempotency-Key");
+            static const std::regex uuid("^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$");
+            if (!std::regex_match(key,uuid))
+                throw RegistryError(400,"invalid_idempotency_key","Idempotency-Key UUID required.");
+        }
+        if (versioned) {
+            const auto tag=request.get_header_value("If-Match");
+            if (tag.size()<3 || tag.front()!='"' || tag.back()!='"')
+                throw RegistryError(400,"invalid_revision","Quoted If-Match revision required.");
+            const auto parsed=parse_positive_decimal(tag.substr(1,tag.size()-2));
+            if (!parsed) throw RegistryError(400,"invalid_revision","Invalid revision.");
+            revision=*parsed;
+        }
+        const auto body=registry_body(request,action);
+        const auto result=db.registry_write(user->id,action,home,device,body,key,revision);
+        send_json(response,result,success);
+    } catch (const RegistryError& error) {
+        send_json(response,{{"error",error.what()},{"code",error.code}},error.status);
+    } catch (const std::exception&) {
+        // Do not leak DB details, request data, or credentials.
+        send_json(response,{{"error","Registry operation unavailable."},{"code","unavailable"}},503);
+    }
+}
+
 }
 
 ApiServer::ApiServer(
     Database& database,
     UserRepository& users,
     JwtService& jwt,
-    AlarmRepository& alarms
+    AlarmRepository& alarms,
+    DeviceSecurityService* device_security
 )
     : database_(database),
       users_(users),
       jwt_(jwt),
-      alarms_(alarms)
+      alarms_(alarms),
+      device_security_(device_security)
 {
 }
 
@@ -718,6 +838,7 @@ void ApiServer::start(
                             {"id", home.id},
                             {"name", home.name},
                             {"role", role->second},
+                            {"revision", home.revision},
                             {
                                 "created_at",
                                 home.created_at
@@ -796,44 +917,7 @@ void ApiServer::start(
                     )
                 )
                 {
-                    body.push_back(
-                        {
-                            {
-                                "home_id",
-                                device.home_id
-                            },
-                            {
-                                "id",
-                                device.id
-                            },
-                            {
-                                "device_type",
-                                device.device_type
-                            },
-                            {
-                                "name",
-                                device.name
-                            },
-                            {
-                                "is_active",
-                                device.is_active
-                            },
-                            {
-                                "last_seen_at",
-                                device.last_seen_at.empty()
-                                    ? nlohmann::json(nullptr)
-                                    : nlohmann::json(device.last_seen_at)
-                            },
-                            {
-                                "is_online",
-                                device.is_online
-                            },
-                            {
-                                "created_at",
-                                device.created_at
-                            }
-                        }
-                    );
+                    body.push_back(registry_device_json(device));
                 }
 
                 send_json(
@@ -858,6 +942,94 @@ void ApiServer::start(
             }
         }
     );
+
+    // #73: registry writes, separate from pairing and broker credentials.
+    server.Post("/api/homes",[this](const auto& req,auto& res){
+        registry_command(database_,users_,jwt_,req,res,"create_home","","",201);
+    });
+    server.Patch(R"(/api/homes/([^/]+))",[this](const auto& req,auto& res){
+        registry_command(database_,users_,jwt_,req,res,"edit_home",req.matches[1].str(),"",200);
+    });
+    server.Post(R"(/api/homes/([^/]+)/devices)",[this](const auto& req,auto& res){
+        registry_command(database_,users_,jwt_,req,res,"create_device",req.matches[1].str(),"",201);
+    });
+    server.Get(R"(/api/homes/([^/]+)/devices/([^/]+))",[this](const auto& req,auto& res){
+        const auto user=authenticated_user(req,res,users_,jwt_);
+        if (!user) return;
+        try {
+            const auto home=req.matches[1].str(), device=req.matches[2].str();
+            if (!registry_id(home)||!registry_id(device))
+                throw RegistryError(400,"invalid_id","Invalid resource ID.");
+            if (!require_home_access(*user,home,res,users_)) return;
+            for (const auto& d:database_.get_devices(home)) {
+                if (d.id==device) { send_json(res,registry_device_json(d)); return; }
+            }
+            throw RegistryError(404,"not_found","Device not found.");
+        } catch (const RegistryError& e) {
+            send_json(res,{{"error",e.what()},{"code",e.code}},e.status);
+        } catch (const std::exception&) {
+            send_json(res,{{"error","Registry unavailable."},{"code","unavailable"}},503);
+        }
+    });
+    server.Patch(R"(/api/homes/([^/]+)/devices/([^/]+))",[this](const auto& req,auto& res){
+        registry_command(database_,users_,jwt_,req,res,"edit_device",req.matches[1].str(),req.matches[2].str(),200);
+    });
+    server.Post(R"(/api/homes/([^/]+)/devices/([^/]+)/retire)",[this](const auto& req,auto& res){
+        registry_command(database_,users_,jwt_,req,res,"retire_device",req.matches[1].str(),req.matches[2].str(),202);
+    });
+    server.Post(R"(/api/homes/([^/]+)/devices/([^/]+)/pairing)",[this](const auto& req,auto& res){
+        const auto user=authenticated_user(req,res,users_,jwt_);
+        if (!user) return;
+        const auto home=req.matches[1].str(),device=req.matches[2].str();
+        if (!registry_id(home)||!registry_id(device)) {
+            send_json(res,{{"error","Invalid resource ID."}},400); return;
+        }
+        if (home_role(user->id,home,users_)!=std::optional<std::string>{"owner"}) {
+            send_json(res,{{"error","Owner role required."}},403); return;
+        }
+        if (!device_security_) { send_json(res,{{"error","Pairing unavailable."}},503); return; }
+        try {
+            const auto secret=device_security_->begin_pairing(user->id,home,device);
+            res.set_header("Cache-Control","no-store");
+            send_json(res,{{"pairing_secret",secret},{"expires_in_seconds",600}},201);
+        } catch (const std::exception&) {
+            send_json(res,{{"error","Pairing unavailable."}},409);
+        }
+    });
+    // Local simulator/USB adapter only. The backend HTTP listener is bound to 127.0.0.1.
+    server.Post(R"(/api/local/pairing/([^/]+)/([^/]+)/claim)",[this](const auto& req,auto& res){
+        const auto home=req.matches[1].str(),device=req.matches[2].str();
+        if (!registry_id(home)||!registry_id(device)||req.body.size()>256) {
+            send_json(res,{{"error","Invalid pairing request."}},400); return;
+        }
+        const auto body=nlohmann::json::parse(req.body,nullptr,false);
+        if (!body.is_object()||body.size()!=1||!body.contains("pairing_secret")||
+            !body["pairing_secret"].is_string()) {
+            send_json(res,{{"error","Invalid pairing request."}},400); return;
+        }
+        if (!device_security_) { send_json(res,{{"error","Pairing unavailable."}},503); return; }
+        try {
+            const auto credentials=device_security_->claim_pairing(home,device,body["pairing_secret"].template get<std::string>());
+            res.set_header("Cache-Control","no-store");
+            send_json(res,{{"client_id",credentials.username},{"username",credentials.username},
+                           {"password",credentials.password}},200);
+        } catch (const std::exception&) {
+            send_json(res,{{"error","Pairing unavailable."}},409);
+        }
+    });
+
+    server.Get(R"(/api/homes/([^/]+)/activity-analysis)",[this](const auto& req,auto& res){
+        const auto user=authenticated_user(req,res,users_,jwt_);
+        if (!user) return;
+        try {
+            const auto home=req.matches[1].str();
+            if (!registry_id(home)) { send_json(res,{{"error","Invalid resource ID."}},400); return; }
+            if (!require_home_access(*user,home,res,users_)) return;
+            send_json(res,database_.get_activity_analysis(home));
+        } catch (...) {
+            send_json(res,{{"error","Activity analysis unavailable."}},503);
+        }
+    });
 
     server.Get(
         R"(/api/homes/([^/]+)/events)",
@@ -1094,12 +1266,27 @@ void ApiServer::start(
                     limit = *parsed;
                 }
 
+                std::optional<long long> after_id;
+                if (request.has_param("after_id"))
+                {
+                    const auto value = request.get_param_value("after_id");
+                    after_id = value == "0"
+                        ? std::optional<long long>{0}
+                        : parse_positive_decimal(value);
+                    if (!after_id.has_value())
+                    {
+                        send_json(response, {{"error", "Invalid after_id parameter."}}, 400);
+                        return;
+                    }
+                }
+
                 nlohmann::json body = nlohmann::json::array();
 
                 for (const auto& alarm : alarms_.get_alarms(
                          home_id,
                          active_only,
-                         limit
+                         limit,
+                         after_id
                      ))
                 {
                     body.push_back(alarm_to_json(alarm));

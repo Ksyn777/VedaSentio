@@ -1,0 +1,20 @@
+# Explicit debug QA build: keep generated files intact, omit only Firebase core.
+# Flutter passes dart-defines as base64 in its generated CMake environment.
+file(STRINGS "${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake" _defines REGEX "DART_DEFINES=")
+string(FIND "${_defines}" "VkVEQVNFTlRJT19RQV9ESVNBQkxFX1BVU0g9dHJ1ZQ==" _qa_flag)
+set(VEDASENTIO_PLUGIN_RULES "${FLUTTER_MANAGED_DIR}/generated_plugins.cmake")
+set(VEDASENTIO_PLUGIN_REGISTRANT "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc")
+if(NOT _qa_flag EQUAL -1)
+  # A QA build cannot silently produce a release without push support.
+  set(CMAKE_CONFIGURATION_TYPES "Debug" CACHE STRING "QA debug only" FORCE)
+  file(READ "${VEDASENTIO_PLUGIN_RULES}" _rules)
+  string(REPLACE "  firebase_core\n" "" _rules "${_rules}")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/qa_plugins.cmake" "${_rules}")
+  set(VEDASENTIO_PLUGIN_RULES "${CMAKE_CURRENT_BINARY_DIR}/qa_plugins.cmake")
+  file(READ "${VEDASENTIO_PLUGIN_REGISTRANT}" _registrant)
+  string(REGEX REPLACE "#include <firebase_core/[^\n]+\n" "" _registrant "${_registrant}")
+  string(REGEX REPLACE "  FirebaseCorePluginCApiRegisterWithRegistrar\\([^;]+;\n" "" _registrant "${_registrant}")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/qa_plugin_registrant.cc" "${_registrant}")
+  set(VEDASENTIO_PLUGIN_REGISTRANT "${CMAKE_CURRENT_BINARY_DIR}/qa_plugin_registrant.cc")
+  message(STATUS "VedaSentio: explicit debug QA without native Firebase")
+endif()

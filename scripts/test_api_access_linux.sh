@@ -38,17 +38,40 @@ trap cleanup EXIT
 
 echo "[API-CI] Migrating disposable PostgreSQL database..."
 for migration in database/[0-9][0-9][0-9]_*.sql; do
+    if [[ "$migration" == database/009_iot_registry.sql ]]; then
+        # Create real legacy rows before migration and verify preservation below.
+        psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
+          -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+INSERT INTO homes(id,name) VALUES ('registry_legacy_ci','Legacy migration fixture');
+INSERT INTO devices(home_id,id,device_type,name,is_active) VALUES
+ ('registry_legacy_ci','legacy_on','sos_button','Legacy active',true),
+ ('registry_legacy_ci','legacy_off','door_contact','Legacy inactive',false);
+INSERT INTO sensor_events(topic,payload,home_id,device_id,event_type,value,device_timestamp)
+ VALUES ('vedasentio/registry_legacy_ci/legacy_on/event','{}','registry_legacy_ci','legacy_on','sos_pressed','true'::jsonb,'2026-11-30T12:00:00Z');
+INSERT INTO alarms(home_id,device_id,alarm_type,severity,status,source_event_id,last_event_id)
+ SELECT home_id,device_id,'sos','critical','active',id,id FROM sensor_events WHERE home_id='registry_legacy_ci';
+SQL
+    fi
     psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
         -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" \
         -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
 done
+
+legacy_count="$(psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
+    -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" -v ON_ERROR_STOP=1 -At -c \
+    "SELECT (SELECT count(*) FROM devices WHERE home_id='registry_legacy_ci' AND lifecycle IS NULL AND revision=1 AND test_status='not_tested' AND ((id='legacy_on' AND is_active) OR (id='legacy_off' AND NOT is_active))) +
+     (SELECT count(*) FROM alarms a JOIN sensor_events e ON a.source_event_id=e.id WHERE a.home_id='registry_legacy_ci' AND a.status='active' AND e.event_type='sos_pressed');")"
+test "$legacy_count" = 3
+echo "[API-CI] Legacy migration and existing alarm preserved."
 
 echo "[API-CI] Building production HTTP API, auth, cryptography and persistence..."
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread \
     -Ibackend/src \
     backend/tools/api_access_server_test.cpp \
     backend/src/api/ApiServer.cpp \
+    backend/src/mqtt/DeviceSecurityService.cpp \
     backend/src/database/Database.cpp \
+    backend/src/database/IoTRegistry.cpp \
     backend/src/alarms/AlarmRepository.cpp \
     backend/src/users/UserRepository.cpp \
     backend/src/auth/JwtService.cpp \
@@ -78,6 +101,7 @@ if ((ready != 1)); then
 fi
 
 python3 scripts/test_api_access_http.py
+python3 scripts/test_iot_registry_http.py
 
 # Shut down the throwaway server and clean all fixtures only inside the
 # dedicated CI database. Confirm no rows remain.
@@ -87,7 +111,7 @@ pid=""
 psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \
     -U "$VEDASENTIO_DB_USER" -d "$VEDASENTIO_DB_NAME" \
     -v ON_ERROR_STOP=1 -c \
-    "TRUNCATE TABLE mobile_push_tokens, alarms, sensor_events, user_homes,
+    "TRUNCATE TABLE iot_registry_requests, iot_registry_audit, mobile_push_tokens, alarms, sensor_events, user_homes,
      devices, homes, users RESTART IDENTITY CASCADE;" >/dev/null
 
 remaining="$(psql -h "$VEDASENTIO_DB_HOST" -p "$VEDASENTIO_DB_PORT" \

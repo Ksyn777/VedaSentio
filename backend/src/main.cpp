@@ -1,8 +1,11 @@
 #include "alarms/AlarmRepository.h"
 #include "api/ApiServer.h"
+#include "config/RuntimeConfig.h"
 #include "auth/JwtService.h"
 #include "database/Database.h"
 #include "mqtt/MqttClient.h"
+#include "mqtt/MqttTls.h"
+#include "mqtt/DynamicSecurityBroker.h"
 #include "push/PushNotificationService.h"
 #include "security/CryptoService.h"
 #include "users/UserRepository.h"
@@ -19,9 +22,6 @@
 
 namespace
 {
-constexpr const char* MQTT_SERVER_ADDRESS =
-    "tcp://127.0.0.1:1883";
-
 constexpr const char* MQTT_CLIENT_ID =
     "vedasentio_backend";
 
@@ -33,9 +33,6 @@ constexpr int MQTT_QOS =
 
 constexpr const char* API_HOST =
     "127.0.0.1";
-
-constexpr int API_PORT =
-    8080;
 
 constexpr int DEVICE_STATUS_CHECK_SECONDS =
     10;
@@ -255,8 +252,12 @@ void check_device_connection_status(
 
 int main()
 {
+    std::cout << std::unitbuf;
     try
     {
+        const RuntimeConfig config = RuntimeConfig::from_environment();
+        validate_mqtt_transport(config.mqtt_address());
+
         std::cout
             << "[VedaSentio] Backend starting...\n";
 
@@ -328,19 +329,30 @@ int main()
                 << "Automatic push notifications are disabled.\n";
         }
 
+        std::unique_ptr<DynamicSecurityBroker> broker_security;
+        std::unique_ptr<DeviceSecurityService> device_security;
+        if (!mqtt_plaintext_qa()) {
+            const auto admin_user=require_env("VEDASENTIO_MQTT_ADMIN_USER");
+            if (admin_user==mqtt_username) throw std::runtime_error("MQTT backend and admin must be separate identities.");
+            broker_security=std::make_unique<DynamicSecurityBroker>(
+                config.mqtt_address(),admin_user,require_env("VEDASENTIO_MQTT_ADMIN_PASSWORD"));
+            device_security=std::make_unique<DeviceSecurityService>(database_connection_string,crypto,*broker_security);
+        }
+
         ApiServer api_server(
             database,
             users,
             jwt,
-            alarms
+            alarms,
+            device_security.get()
         );
 
         std::thread api_thread(
-            [&api_server]()
+            [&api_server, &config]()
             {
                 api_server.start(
                     API_HOST,
-                    API_PORT
+                    config.api_port
                 );
             }
         );
@@ -348,7 +360,7 @@ int main()
         api_thread.detach();
 
         MqttClient mqtt_client(
-            MQTT_SERVER_ADDRESS,
+            config.mqtt_address(),
             MQTT_CLIENT_ID,
             MQTT_TOPIC_FILTER,
             MQTT_QOS,
@@ -365,6 +377,23 @@ int main()
         std::cout
             << "[VedaSentio] Waiting for structured events...\n";
 
+        // Analytics has its own database connection and cannot block the
+        // MQTT consumer or the existing alarm/status loop.
+        std::jthread activity_worker([&](std::stop_token stop) {
+            Database analysis_db(database_connection_string);
+            while (!stop.stop_requested()) {
+                try {
+                    const auto epoch = mqtt_client.observation_epoch();
+                    analysis_db.record_activity_observation(
+                        mqtt_client.observation_ready(epoch) && mqtt_client.pending_count()==0, epoch);
+                } catch (...) {
+                    std::cerr << "[ACTIVITY] Analysis unavailable; missing observation is unknown.\n";
+                }
+                for (int i=0; i<10 && !stop.stop_requested(); ++i)
+                    std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+        });
+
         auto last_device_status_check =
             std::chrono::steady_clock::now() -
             std::chrono::seconds(
@@ -373,6 +402,13 @@ int main()
 
         while (true)
         {
+            try { mqtt_client.process_pending(); }
+            catch (const MqttIngestOverflow& error) {
+                std::cerr << "[VedaSentio] FATAL: " << error.what() << '\n' << std::flush;
+                // API is detached in the current architecture: fail-stop without
+                // unwinding its live references or accepting more data after a gap.
+                std::_Exit(EXIT_FAILURE);
+            }
             const auto now =
                 std::chrono::steady_clock::now();
 
@@ -383,6 +419,10 @@ int main()
                 )
             )
             {
+                if (device_security) {
+                    try { device_security->reconcile_pending(); }
+                    catch (...) { std::cerr << "[MQTT SECURITY] Reconciliation unavailable; pending devices remain blocked.\n"; }
+                }
                 check_device_connection_status(
                     database,
                     alarms,
@@ -394,9 +434,7 @@ int main()
             }
 
             std::this_thread::sleep_for(
-                std::chrono::seconds(
-                    1
-                )
+                std::chrono::milliseconds(100)
             );
         }
     }

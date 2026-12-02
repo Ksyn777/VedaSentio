@@ -1,4 +1,6 @@
 #include "Database.h"
+#include "../activity/ActivityAnalysis.h"
+#include "../mqtt/MqttSecurityPolicy.h"
 
 #include <pqxx/pqxx>
 
@@ -117,18 +119,20 @@ void Database::update_device_last_seen(
 
     pqxx::work transaction(connection);
 
-    transaction.exec(
+    const auto updated = transaction.exec(
         R"SQL(
             UPDATE devices
             SET last_seen_at = NOW()
             WHERE home_id = $1
-              AND id = $2
+              AND id = $2 AND is_active
+            RETURNING id
         )SQL",
         pqxx::params{
             home_id,
             device_id
         }
     );
+    if (updated.empty()) throw std::runtime_error("Device is inactive or unknown.");
 
     transaction.commit();
 }
@@ -147,6 +151,13 @@ long long Database::save_event(
     }
 
     pqxx::work transaction(connection);
+
+    // Serialize the event insert against retirement of this device.
+    const auto active = transaction.exec(
+        "SELECT device_type FROM devices WHERE home_id=$1 AND id=$2 AND is_active AND NOT revocation_pending FOR SHARE",
+        pqxx::params{event.home_id,event.device_id});
+    if (active.empty() || !profile_allows_event(active[0][0].as<std::string>(),event.event_type))
+        throw std::runtime_error("Device is inactive, unknown or has an incompatible profile.");
 
     const pqxx::result result = transaction.exec(
         R"SQL(
@@ -201,7 +212,7 @@ std::vector<Home> Database::get_homes() const
     pqxx::read_transaction transaction(connection);
 
     const pqxx::result result = transaction.exec(
-        "SELECT id, name, created_at::text AS created_at "
+        "SELECT id, name, created_at::text AS created_at, revision "
         "FROM homes "
         "ORDER BY id"
     );
@@ -221,6 +232,8 @@ std::vector<Home> Database::get_homes() const
 
         home.created_at =
             row["created_at"].as<std::string>();
+
+        home.revision = row["revision"].as<long long>();
 
         homes.push_back(
             std::move(home)
@@ -253,7 +266,11 @@ std::vector<Device> Database::get_devices(
                     THEN TRUE
                     ELSE FALSE
                 END AS is_online,
-                created_at::text AS created_at
+                created_at::text AS created_at,
+                room, COALESCE(lifecycle,CASE WHEN is_active THEN 'active' ELSE 'retired' END) AS lifecycle,
+                lifecycle IS NULL AS legacy,
+                firmware_version, test_status, test_provenance, revocation_pending,
+                revision, updated_at::text AS updated_at
             FROM devices
             WHERE home_id = $1
             ORDER BY id
@@ -300,6 +317,20 @@ std::vector<Device> Database::get_devices(
 
         device.created_at =
             row["created_at"].as<std::string>();
+
+        device.room = row["room"].as<std::string>();
+        device.lifecycle = row["lifecycle"].as<std::string>();
+        device.legacy = row["legacy"].as<bool>();
+        device.firmware_version = row["firmware_version"].is_null()
+            ? "" : row["firmware_version"].as<std::string>();
+        device.test_status = row["test_status"].as<std::string>();
+        device.test_provenance = row["test_provenance"].as<std::string>();
+        device.revocation_pending = row["revocation_pending"].as<bool>();
+        device.revision = row["revision"].as<long long>();
+        device.updated_at = row["updated_at"].as<std::string>();
+        device.connection = device.lifecycle == "retired" ? "not_applicable"
+            : !device.is_active || device.last_seen_at.empty() ? "unknown"
+            : device.is_online ? "online" : "offline";
 
         devices.push_back(
             std::move(device)
@@ -477,4 +508,15 @@ void Database::deactivate_mobile_push_notification_token(
     );
 
     transaction.commit();
+}
+
+void Database::record_activity_observation(bool stream_ready,long long stream_epoch)
+{
+    ActivityAnalysis analysis(connection_string_,activity_run_id_,activity_last_window_);
+    analysis.tick(stream_ready,stream_epoch);
+}
+
+nlohmann::json Database::get_activity_analysis(const std::string& home_id) const
+{
+    return ActivityAnalysis::read(connection_string_,home_id);
 }

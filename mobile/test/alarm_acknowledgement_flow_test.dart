@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vedasentio_mobile/models/alarm.dart';
+import 'package:vedasentio_mobile/models/activity_analysis.dart';
 import 'package:vedasentio_mobile/models/home.dart';
 import 'package:vedasentio_mobile/models/home_details_data.dart';
 import 'package:vedasentio_mobile/screens/home_details_screen.dart';
@@ -82,6 +83,17 @@ class _FakeAuthService extends AuthService {
   int writes = 0;
   String? lastHomeId;
   int? lastAlarmId;
+
+  @override
+  Future<ActivityAnalysisData> loadActivityAnalysis(String homeId) async =>
+      ActivityAnalysisData(
+        homeId: homeId,
+        latest: const ActivityWindow(
+          startEpoch: 0, endEpoch: 3600, status: 'unknown',
+          reason: 'no_completed_observation', trainingSamples: 0,
+        ),
+        history: const [],
+      );
 
   @override
   Future<HomeDetailsData> loadHomeDetails(
@@ -290,6 +302,7 @@ void main() {
     await tester.tap(find.text('Potwierdzanie...'));
     await tester.pump();
     expect(auth.writes, 1);
+    expect(find.text('Szczegóły alarmu'), findsNothing);
 
     completer.complete(_acknowledged);
     await tester.pumpAndSettle();

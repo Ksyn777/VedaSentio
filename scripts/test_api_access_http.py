@@ -89,6 +89,24 @@ def main():
     viewer = login("api-viewer@example.invalid")
     outsider = login("api-outsider@example.invalid")
 
+    activity_owner = login("activity-owner@example.invalid")
+    activity_path = "/api/homes/activity_home_ci/activity-analysis"
+    expect(401, "GET", activity_path)
+    expect(403, "GET", activity_path, token=owner)
+    expect(403, "GET", "/api/homes/activity_other_ci/activity-analysis", token=activity_owner)
+    activity_result = expect(200, "GET", activity_path, token=activity_owner)
+    assert activity_result["home_id"] == "activity_home_ci"
+    latest = activity_result["latest"]
+    # A clock-hour rollover during the test may legitimately make latest unknown;
+    # assert the stored controlled fixture independently in history.
+    stored = [x for x in activity_result["history"] if x["status"] == "anomaly" and x["observed_count"] == 1]
+    assert len(stored) == 1 and stored[0]["training_samples"] == 7
+    assert stored[0]["expected_count_low"] == 4
+    assert latest["status"] in ("anomaly", "unknown")
+    empty = expect(200, "GET", "/api/homes/api_home_ci/activity-analysis", token=viewer)
+    assert empty["latest"]["status"] == "unknown" and empty["latest"]["observed_count"] is None
+    print("[ACTIVITY-CI] Authorized history, unknown data and cross-home refusal PASS")
+
     for suffix in ("/events", "/devices/sos_one/latest", "/alarms"):
         expect(401, "GET", "/api/homes/api_home_ci" + suffix)
     for method, path in (

@@ -3,6 +3,7 @@ name: Push logout authorization regression
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - ".github/workflows/push-logout-regression.yml"
       - "backend/src/api/**"
       - "backend/src/database/**"

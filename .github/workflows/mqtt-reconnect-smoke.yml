@@ -3,6 +3,7 @@ name: Isolated MQTT reconnect smoke
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - ".github/workflows/mqtt-reconnect-smoke.yml"
       - "backend/tools/mqtt_reconnect_smoke.cpp"
       - "backend/tools/mqtt_postgres_offline_test.cpp"

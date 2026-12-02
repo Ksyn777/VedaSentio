@@ -26,11 +26,17 @@ struct SmokeState {
 
 SmokeState state;
 
-bool wait_for_events(std::size_t count, std::chrono::seconds timeout) {
-    std::unique_lock<std::mutex> lock(state.mutex);
-    return state.changed.wait_for(lock, timeout, [count] {
-        return state.saved_events.size() >= count;
-    });
+bool wait_for_events(MqttClient& client,std::size_t count,std::chrono::seconds timeout) {
+    const auto deadline=std::chrono::steady_clock::now()+timeout;
+    while (std::chrono::steady_clock::now()<deadline) {
+        client.process_pending();
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            if (state.saved_events.size()>=count) return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
 }
 
 int fail(const std::string& message) {
@@ -87,6 +93,15 @@ std::optional<Alarm> AlarmRepository::process_event(
     return std::nullopt;
 }
 
+std::optional<Alarm> AlarmRepository::ingest_event(const SensorEvent& event, bool) const {
+    Database db("NO_DATABASE_CONNECTION");
+    db.validate_device(event.home_id,event.device_id);
+    db.update_device_last_seen(event.home_id,event.device_id);
+    resolve_device_offline_alarm(event.home_id,event.device_id);
+    if (event.event_type!="heartbeat") db.save_event(event);
+    return std::nullopt;
+}
+
 void PushNotificationService::send_alarm_notification(const Alarm&) {}
 
 int main() {
@@ -115,13 +130,13 @@ int main() {
         client.start("ci_smoke", "ci_smoke");
         std::cout << "[SMOKE] INITIAL_SUBSCRIBED\n";
 
-        if (!wait_for_events(1, std::chrono::seconds(25))) {
+        if (!wait_for_events(client,1, std::chrono::seconds(25))) {
             return fail("First event was not delivered.");
         }
 
         std::cout << "[SMOKE] FIRST_EVENT_SAVED\n";
 
-        if (!wait_for_events(2, std::chrono::seconds(75))) {
+        if (!wait_for_events(client,2, std::chrono::seconds(75))) {
             return fail("No event received after broker restart.");
         }
 

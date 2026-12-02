@@ -3,6 +3,7 @@ name: MQTT SOS and flood alarm integration
 on:
   pull_request:
     paths:
+      - "docs/qa/final-software-acceptance.md"
       - ".github/workflows/mqtt-alarm-e2e-smoke.yml"
       - "backend/tools/mqtt_sos_flood_test.cpp"
       - "scripts/test_mqtt_sos_flood_linux.sh"

@@ -38,3 +38,5 @@ infrastructure/mosquitto/log/
 vcpkg_installed/
 
 wlaczenie.txt
+
+analytics/results/

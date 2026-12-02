@@ -6,6 +6,7 @@ class AlarmRepository;
 class Database;
 class JwtService;
 class UserRepository;
+class DeviceSecurityService;
 
 class ApiServer
 {
@@ -14,7 +15,8 @@ public:
         Database& database,
         UserRepository& users,
         JwtService& jwt,
-        AlarmRepository& alarms
+        AlarmRepository& alarms,
+        DeviceSecurityService* device_security = nullptr
     );
 
     void start(
@@ -27,4 +29,5 @@ private:
     UserRepository& users_;
     JwtService& jwt_;
     AlarmRepository& alarms_;
+    DeviceSecurityService* device_security_;
 };
