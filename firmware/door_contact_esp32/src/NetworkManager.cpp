@@ -18,6 +18,11 @@ bool wifi_was_connected = false;
 void initNetwork(const firmware::Config& config) {
     cfg = &config;
     WiFi.persistent(false);
+    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+        Serial.printf("[WIFI_REASON] %d\n",
+            (int)info.wifi_sta_disconnected.reason);
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
     tls.setCACert(config.ca_pem);
