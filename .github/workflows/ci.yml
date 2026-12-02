@@ -36,6 +36,7 @@ jobs:
             '.\scripts\test_isolated_qa.ps1',
             '.\scripts\login_api_dev.ps1',
             '.\scripts\smoke_door_mqtt_api.ps1',
+            '.\scripts\smoke_sos_mqtt_api.ps1',
             '.\scripts\mqtt_test_door_contact.ps1',
             '.\scripts\mqtt_test_event.ps1'
           )
