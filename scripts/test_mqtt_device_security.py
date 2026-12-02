@@ -59,6 +59,71 @@ def rejected(action,exceptions,label):
     except exceptions:expect(True,label);return
     raise AssertionError(label+" unexpectedly accepted")
 
+class HttpStatusError(AssertionError):
+    """Keep the original fail-closed behavior, but allow explicit UI retries."""
+    def __init__(self,method,expected,actual):
+        super().__init__(f"HTTP {method} expected {expected}, got {actual}")
+        self.status=actual
+
+def demo_select(load,title,read=input):
+    """Fresh, server-authorized rows; never trust a typed resource ID."""
+    while True:
+        rows=load()
+        print("[DEMO] "+title,flush=True)
+        for index,row in enumerate(rows,1):
+            print(f"  {index}. {row['name']} ({row['id']})",flush=True)
+        if not rows:
+            print("[DEMO] No matching items. Add or refresh in app.",flush=True)
+        choice=read("Number / Enter to refresh / B to go back: ").strip()
+        if choice.lower()=="b":
+            return None
+        if not choice:
+            continue
+        if re.fullmatch(r"[0-9]{1,6}",choice) and 1<=int(choice)<=len(rows):
+            return rows[int(choice)-1]
+        print("[DEMO] Invalid selection; try again. Server stays running.",flush=True)
+
+def demo_claim(http,token,home,profile,read=input,read_secret=getpass.getpass):
+    base="/api/homes/"+home+"/devices"
+    def pending():
+        return [row for row in http("GET",base,token=token)
+                if row["device_type"]==profile and row["lifecycle"]=="pending"
+                and not row["revocation_pending"]]
+    while True:
+        chosen=demo_select(pending,"Select pending "+profile,read)
+        if chosen is None:
+            return None
+        identity=chosen["id"]
+        path=base+"/"+identity
+        # The owner may retire a device while the menu is open.
+        if not any(row["id"]==identity for row in pending()):
+            print("[DEMO] Device changed; select again.",flush=True)
+            continue
+        print("[DEMO] In app generate the code for "+chosen["name"]+". Copy it before switching windows.",flush=True)
+        while True:
+            secret=read_secret("One-time pairing code (B or Enter = select again): ").strip()
+            if not secret or secret.lower()=="b":
+                break
+            if not re.fullmatch(r"[0-9a-f]{64}",secret):
+                print("[DEMO] Expected 64 lowercase hex characters; no claim sent.",flush=True)
+                continue
+            if not any(row["id"]==identity for row in pending()):
+                print("[DEMO] Device no longer pending; select again.",flush=True)
+                break
+            try:
+                cred=http("POST","/api/local/pairing/"+home+"/"+identity+"/claim",
+                          {"pairing_secret":secret})
+            except HttpStatusError as error:
+                if error.status not in (400,409):
+                    raise
+                print("[DEMO] Claim refused. Check device/code/expiry. Max five wrong codes; do not guess.",flush=True)
+                print("[DEMO] Select again or wait for expiry; you may retire and add a replacement in this test home.",flush=True)
+                break
+            finally:
+                del secret
+            expect(cred["client_id"]==cred["username"],"claimed "+profile)
+            return (profile,identity,path,cred)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--confirm-isolated",action="store_true")
@@ -272,7 +337,7 @@ def main():
                 try:
                     with local_http.open(request,timeout=45) as response:code=response.status;data=response.read()
                 except urllib.error.HTTPError as error:code=error.code;data=error.read()
-                if code!=expected:raise AssertionError(f"HTTP {method} expected {expected}, got {code}")
+                if code!=expected:raise HttpStatusError(method,expected,code)
                 return json.loads(data) if data else None
             wait_for(lambda:http("GET","/api/health"),"native backend")
             email="lab@example.invalid" if lab else "security@example.invalid"
@@ -302,11 +367,16 @@ def main():
                     print("[LAB] Public CA: "+str(args.ca_out or ca),flush=True)
                     print("[LAB] FCM "+("EXPLICIT TEST ENABLED" if real_fcm else "DISABLED")+
                           "; no LAN HTTP; data lost on exit.",flush=True)
-                    choice=input("Type SOS for single alarm; DEMO for door/SOS/flood UI acceptance; Enter to end: ").strip()
-                    if choice not in ("SOS","DEMO"):
-                        return
-                    if choice=="DEMO" and real_fcm:
-                        raise RuntimeError("DEMO is a no-FCM scenario. Use SOS for the actual phone test.")
+                    while True:
+                        choice=input("Type SOS for single alarm; DEMO for door/SOS/flood UI acceptance; END to end: ").strip().upper()
+                        if choice=="END":
+                            return
+                        if choice=="DEMO" and real_fcm:
+                            print("[LAB] Use SOS for real FCM. No DEMO in this mode.",flush=True)
+                            continue
+                        if choice in ("SOS","DEMO"):
+                            break
+                        print("[LAB] Invalid command; server stays running.",flush=True)
                 else:
                     choice="SOS"
                 def run_demo(automatic):
@@ -316,9 +386,11 @@ def main():
                         demo_home=post("/api/homes",{"name":"Lab DEMO smoke"})["id"]
                     else:
                         print("[DEMO] Create a home and three pending devices in the app: door, SOS, flood.",flush=True)
-                        print("[DEMO] Pairing dialog shows home/device IDs. Generate each code just before entering it here.",flush=True)
-                        demo_home=input("Home ID: ").strip()
-                        expect(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",demo_home)),"valid home ID")
+                        selected=demo_select(lambda:[row for row in http("GET","/api/homes",token=token)
+                                                     if row["role"]=="owner"],"Select home")
+                        if selected is None:
+                            return False
+                        demo_home=selected["id"]
                     pairs=[]
                     for profile in ("door_contact","sos_button","flood_sensor"):
                         base_path="/api/homes/"+demo_home+"/devices"
@@ -326,10 +398,15 @@ def main():
                             identity=post(base_path,{"name":"DEMO "+profile,"device_type":profile})["id"]
                             secret=http("POST",base_path+"/"+identity+"/pairing",{},token,expected=201)["pairing_secret"]
                         else:
-                            identity=input("Pending "+profile+" device ID: ").strip()
-                            expect(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,64}",identity)),"valid device ID")
-                            secret=getpass.getpass("One-time pairing code: ").strip()
-                            expect(bool(re.fullmatch(r"[0-9a-fA-F]{64}",secret)),"valid pairing code format")
+                            while True:
+                                pair=demo_claim(http,token,demo_home,profile)
+                                if pair is not None:
+                                    pairs.append(pair)
+                                    break
+                                if not pairs:
+                                    return False
+                                print("[DEMO] Previous claims retained in memory. Select this profile again.",flush=True)
+                            continue
                         path=base_path+"/"+identity
                         row=http("GET",path,token=token)
                         expect(row["device_type"]==profile and row["lifecycle"]=="pending","pending "+profile)
@@ -411,10 +488,16 @@ def main():
                         rejected(lambda:Client(mqtt_port,ca,cred["username"],cred["password"],cred["client_id"]),Denied,"DEMO retired credential denied")
                     expect({x["id"] for x in alarm_rows() if x["id"] in ids and x["status"]=="resolved"}==ids,"DEMO history preserved")
                     print("[DEMO] API/TLS/DB scenario PASS; visual UI evidence is separate.",flush=True)
-                if choice=="DEMO":
-                    run_demo(False)
-                    input("Verify activity status, log out, then press Enter to clean up: ")
-                    return
+                    return True
+                while choice=="DEMO":
+                    if run_demo(False):
+                        input("Verify activity status, log out, then press Enter to clean up: ")
+                        return
+                    choice=input("Type SOS, DEMO or END (end session): ").strip().upper()
+                    while choice not in ("SOS","DEMO","END"):
+                        choice=input("Type SOS, DEMO or END: ").strip().upper()
+                    if choice=="END":
+                        return
                 home="home_001"
                 active_tokens=lambda:int(sql("SELECT count(*) FROM mobile_push_tokens WHERE is_active;"))
                 if real_fcm:
