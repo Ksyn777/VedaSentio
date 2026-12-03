@@ -18,6 +18,7 @@ class ActivityAnalysisSection extends StatefulWidget {
     this.refreshRevision = 0,
     this.available = true,
     this.compact = false,
+    this.dense = false,
     this.onOpen,
     super.key,
   });
@@ -28,6 +29,7 @@ class ActivityAnalysisSection extends StatefulWidget {
   final int refreshRevision;
   final bool available;
   final bool compact;
+  final bool dense;
   final VoidCallback? onOpen;
 
   @override
@@ -118,13 +120,13 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
         side: const BorderSide(color: VedaColors.border)),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(widget.dense ? 12 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Analiza aktywności',
                 style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
+            SizedBox(height: widget.dense ? 4 : 8),
             if (AppConfig.qaDisablePush)
               const Text('Środowisko testowe QA — możliwe dane syntetyczne.'),
             if (!widget.available)
@@ -139,7 +141,7 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
             else ...[
               if (widget.compact)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Container(width: 38, height: 38,
+                  Container(width: widget.dense ? 30 : 38, height: widget.dense ? 30 : 38,
                     decoration: BoxDecoration(color: VedaColors.primarySoft,
                       borderRadius: BorderRadius.circular(9)),
                     child: const Icon(Icons.insights, color: VedaColors.primary)),
@@ -171,7 +173,7 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
             ],
             if (widget.onOpen != null)
               TextButton(onPressed: widget.onOpen, child: const Text('Otwórz analizę ›')),
-            const SizedBox(height: 8),
+            SizedBox(height: widget.dense ? 2 : 8),
             const Text(
               'Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia '
               'lub bezpieczeństwa domownika.',

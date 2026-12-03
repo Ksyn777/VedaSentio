@@ -62,6 +62,7 @@ final _event = SensorEvent(
 
 /// Fixtures exist only in tests. Application continues to use the real API.
 class _Auth extends AuthService {
+  bool emptyMonitoring = false;
   int logins = 0;
   int eventReads = 0;
   int alarmReads = 0;
@@ -112,6 +113,8 @@ class _Auth extends AuthService {
   @override
   Future<HomeDetailsData> loadHomeDetails(String homeId,
           {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
+      emptyMonitoring ? HomeDetailsData(devices: const [], recentEvents: const [],
+        latestEventsByDevice: const {}, activeAlarms: const [], alarmHistory: const []) :
       HomeDetailsData(devices: const [
         Device(
             homeId: 'home_test',
@@ -345,6 +348,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('compact desktop overview fits empty monitoring at 960 x 700 dp', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..emptyMonitoring = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    expect(find.text('Monitoring nieaktywny'), findsOneWidget);
+    expect(find.text('Brak zapisanych zdarzeń'), findsOneWidget);
+    final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+    expect(tester.getBottomRight(find.text('Otwórz analizę ›')).dy, lessThan(navTop));
+    expect(tester.getBottomRight(find.text('Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia lub bezpieczeństwa domownika.')).dy, lessThanOrEqualTo(navTop));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('login keeps validation and successful callback', (tester) async {
     final auth = _Auth();

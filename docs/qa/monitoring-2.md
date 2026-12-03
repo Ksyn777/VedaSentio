@@ -8,3 +8,5 @@
 
 ## Przegląd — korekta po odbiorze wizualnym
 Ostatnia makieta: cztery rzeczywiste KPI, status domu z informacją o odczycie, szybkie działania, ostatnie trzy zdarzenia i skrót analizy. Na szerokim ekranie układ wielokolumnowy; wąski lub powiększony tekst: zawijanie i priorytet alarmu. Dolne menu na wszystkich szerokościach zgodnie z najnowszą makietą (zastępuje wcześniejszy desktopowy sidebar). Brak przykładowych urządzeń, alarmów i czasów w aplikacji; ostatnia aktywność pochodzi z ostatniego zdarzenia, nie z odczytu API. Zachowane stany stale i offline. Dotyczy ekranu monitoringu domu, nie globalnej listy gospodarstw. Testy układu 960/1440 dp i szybkich akcji; ręczne porównanie wizualne wymagane.
+
+Korekta po zrzucie Windows: dla okna >=880 dp i <=820 dp wysokości, przy skali tekstu <=1,2, kompaktowy Przegląd (mniejsze odstępy, status z opisem obok ikony, skrócony nagłówek i menu, kompaktowe przyciski). Bez zmniejszania skalowania dostępności. Test pustego domu 960×700 dp sprawdza widoczność analizy nad nawigacją. Dłuższa historia/aktywne alarmy mogą nadal wymagać przewijania. Ręczny odbiór wymagany.

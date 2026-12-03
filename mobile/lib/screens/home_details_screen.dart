@@ -492,7 +492,8 @@ class _HomeDetailsScreenState
         appBar: AppBar(
           backgroundColor: VedaColors.surface,
           centerTitle: false,
-          toolbarHeight: 68,
+          toolbarHeight: constraints.maxWidth >= 880 && constraints.maxHeight <= 820 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 16.8 ? 56 : 68,
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('VedaSentio', style: TextStyle(color: VedaColors.primary,
               fontSize: 18, fontWeight: FontWeight.w700)),
@@ -505,7 +506,8 @@ class _HomeDetailsScreenState
         bottomNavigationBar: NavigationBar(
           backgroundColor: VedaColors.surface,
           indicatorColor: VedaColors.primarySoft,
-          height: 72,
+          height: constraints.maxWidth >= 880 && constraints.maxHeight <= 820 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 16.8 ? 64 : 72,
           labelBehavior: constraints.maxWidth >= 375 && MediaQuery.textScalerOf(context).scale(12) <= 14
               ? NavigationDestinationLabelBehavior.alwaysShow
               : NavigationDestinationLabelBehavior.onlyShowSelected,
@@ -525,6 +527,9 @@ class _HomeDetailsScreenState
   Widget _buildBody(
     BuildContext context,
   ) {
+    final viewport = MediaQuery.sizeOf(context);
+    final dense = _section == 0 && viewport.width >= 880 &&
+        viewport.height <= 820 && MediaQuery.textScalerOf(context).scale(14) <= 16.8;
     if (_loading && _data == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -647,6 +652,7 @@ class _HomeDetailsScreenState
       refreshRevision: _activityRefreshRevision,
       available: _errorMessage == null,
       compact: compact,
+      dense: compact && dense,
       onOpen: compact ? () => _selectSection(4) : null,
     );
 
@@ -713,6 +719,7 @@ class _HomeDetailsScreenState
       refreshSeconds: _autoRefreshInterval.inSeconds,
       isStale: stale,
       isInactive: !hasActiveDevices,
+      dense: dense,
     );
     final safety = _SafetyStatusCard(
       status: safetyStatus,
@@ -721,6 +728,7 @@ class _HomeDetailsScreenState
       hasActiveDevices: hasActiveDevices,
       isStale: stale,
       footer: live,
+      dense: dense,
     );
 
     void openEvents() => setState(() {
@@ -735,25 +743,25 @@ class _HomeDetailsScreenState
         final columns = width >= 820 && scale <= 1.2 ? 4
             : width >= 340 && scale <= 1.25 ? 2 : 1;
         final cards = [
-          _Metric(key: const ValueKey('overview-monitoring'),
+          _Metric(key: const ValueKey('overview-monitoring'), dense: dense,
             icon: Icons.shield_outlined,
             label: 'Stan monitoringu', value: monitoringLabel,
             description: stale ? 'Ostatni znany stan' : 'Stan łączności i alarmów',
             color: monitoringColor, onTap: () => _selectSection(1)),
-          _Metric(key: const ValueKey('overview-alarms'),
+          _Metric(key: const ValueKey('overview-alarms'), dense: dense,
             icon: Icons.notifications_outlined,
             label: 'Aktywne alarmy', value: '${activeAlarms.length}',
             description: stale ? 'Ostatni znany odczyt' : 'Ostatni odczyt API',
             color: activeAlarms.isNotEmpty ? VedaColors.criticalText : VedaColors.primary,
             onTap: () => _selectSection(1)),
-          _Metric(key: const ValueKey('overview-devices'),
+          _Metric(key: const ValueKey('overview-devices'), dense: dense,
             icon: Icons.sensors_outlined,
             label: 'Urządzenia online', value: '$onlineCount / $activeDeviceCount',
             description: '$onlineCount z $activeDeviceCount urządzeń online',
             color: stale || offlineDeviceCount > 0 ? VedaColors.warningText
                 : activeDeviceCount == 0 ? VedaColors.secondary : VedaColors.resolvedText,
             onTap: () => _selectSection(2)),
-          _Metric(key: const ValueKey('overview-last-event'),
+          _Metric(key: const ValueKey('overview-last-event'), dense: dense,
             icon: Icons.schedule_outlined,
             label: 'Ostatnia aktywność',
             value: lastEvent == null ? 'Brak zdarzeń'
@@ -785,21 +793,21 @@ class _HomeDetailsScreenState
           ] else if (offlineDeviceCount > 0)
             link('Sprawdź urządzenia', 2),
         ]);
-        final actions = _Panel(child: Column(
+        final actions = _Panel(padding: EdgeInsets.all(dense ? 12 : 16), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const _SectionTitle(title: 'Szybkie działania'),
-            const SizedBox(height: 12),
+            SizedBox(height: dense ? 8 : 12),
             LayoutBuilder(builder: (context, inner) {
               final two = inner.maxWidth >= 300 && scale <= 1.25;
               final actionWidth = two ? (inner.maxWidth - 10) / 2 : inner.maxWidth;
-              return Wrap(spacing: 10, runSpacing: 10, children: [
+              return Wrap(spacing: 10, runSpacing: dense ? 6 : 10, children: [
                 for (final index in [1, 2, 3, 4])
                   SizedBox(width: actionWidth, child: OutlinedButton(
                     key: ValueKey('overview-action-$index'),
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                      minimumSize: const Size(0, 48),
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: dense ? 8 : 12),
+                      minimumSize: Size(0, dense ? 40 : 48),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                     ),
                     onPressed: index == 3 ? openEvents : () => _selectSection(index),
@@ -819,7 +827,7 @@ class _HomeDetailsScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 2),
+              padding: EdgeInsets.fromLTRB(14, dense ? 2 : 8, 8, 2),
               child: Wrap(alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center, runSpacing: 2,
                 children: [
@@ -846,9 +854,9 @@ class _HomeDetailsScreenState
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (priorityFirst) ...[status, const SizedBox(height: 12)],
           metrics,
-          const SizedBox(height: 14),
+          SizedBox(height: dense ? 10 : 14),
           if (priorityFirst) actions else split(status, actions),
-          const SizedBox(height: 14),
+          SizedBox(height: dense ? 10 : 14),
           split(recent, analysis(compact: true)),
         ]);
       }),
@@ -1057,13 +1065,13 @@ class _HomeDetailsScreenState
       key: PageStorageKey('monitoring-${widget.home.id}-$_section'),
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
-        MediaQuery.sizeOf(context).width >= 1000 ? 32 : 16, 20,
-        MediaQuery.sizeOf(context).width >= 1000 ? 32 : 16, 28),
+        dense ? 20 : (viewport.width >= 1000 ? 32 : 16), dense ? 10 : 20,
+        dense ? 20 : (viewport.width >= 1000 ? 32 : 16), dense ? 12 : 28),
       children: [
         Text(_sections[_section], style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 4),
         Text(subtitles[_section], style: const TextStyle(color: VedaColors.secondary)),
-        const SizedBox(height: 18),
+        SizedBox(height: dense ? 10 : 18),
         if (_errorMessage != null) ...[
           _InlineError(message: _errorMessage!),
           const SizedBox(height: 12),
@@ -1092,11 +1100,12 @@ class _Panel extends StatelessWidget {
 class _Metric extends StatelessWidget {
   const _Metric({required this.label, required this.value,
     required this.description, required this.icon, required this.color,
-    required this.onTap, super.key});
+    required this.onTap, this.dense = false, super.key});
   final String label, value, description;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) => _Panel(
@@ -1104,10 +1113,10 @@ class _Metric extends StatelessWidget {
     child: InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.all(dense ? 10 : 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Container(width: 30, height: 30,
+            Container(width: dense ? 24 : 30, height: dense ? 24 : 30,
               decoration: BoxDecoration(color: color.withAlpha(20),
                 borderRadius: BorderRadius.circular(9)),
               child: Icon(icon, size: 18, color: color)),
@@ -1115,10 +1124,10 @@ class _Metric extends StatelessWidget {
             Expanded(child: Text(label, style: const TextStyle(
               color: VedaColors.secondary, fontSize: 13, fontWeight: FontWeight.w500))),
           ]),
-          const SizedBox(height: 8),
-          Text(value, style: TextStyle(fontSize: 22,
+          SizedBox(height: dense ? 4 : 8),
+          Text(value, style: TextStyle(fontSize: dense ? 20 : 22,
             fontWeight: FontWeight.w600, color: color, height: 1.2)),
-          const SizedBox(height: 4),
+          SizedBox(height: dense ? 2 : 4),
           Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
         ]),
       ),
@@ -1134,6 +1143,7 @@ class _SafetyStatusCard extends StatelessWidget {
     required this.hasActiveDevices,
     required this.isStale,
     required this.footer,
+    this.dense = false,
   });
 
   final HomeSafetyStatus status;
@@ -1142,6 +1152,7 @@ class _SafetyStatusCard extends StatelessWidget {
   final bool hasActiveDevices;
   final bool isStale;
   final Widget footer;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -1204,7 +1215,7 @@ class _SafetyStatusCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: VedaColors.border),
       ),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(dense ? 12 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1239,13 +1250,13 @@ class _SafetyStatusCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 15),
+          SizedBox(height: dense ? 8 : 15),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                height: 42,
-                width: 42,
+                height: dense ? 36 : 42,
+                width: dense ? 36 : 42,
                 decoration: BoxDecoration(
                   color: tint,
                   borderRadius: BorderRadius.circular(10),
@@ -1254,21 +1265,28 @@ class _SafetyStatusCard extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: VedaColors.text,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      color: VedaColors.text, fontWeight: FontWeight.w600,
+                    )),
+                    if (dense) ...[
+                      const SizedBox(height: 4),
+                      Text(message, style: const TextStyle(color: VedaColors.secondary, height: 1.3)),
+                    ],
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            style: const TextStyle(color: VedaColors.secondary, height: 1.4),
-          ),
+          if (!dense) ...[
+            const SizedBox(height: 12),
+            Text(
+              message,
+              style: const TextStyle(color: VedaColors.secondary, height: 1.4),
+            ),
+          ],
           if (activeAlarmCount > 0) ...[
             const SizedBox(height: 12),
             Text(
@@ -1276,7 +1294,7 @@ class _SafetyStatusCard extends StatelessWidget {
               style: TextStyle(color: accent, fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 10),
+          SizedBox(height: dense ? 6 : 10),
           const Divider(height: 1),
           footer,
         ],
@@ -1291,19 +1309,21 @@ class _LiveMonitoringCard extends StatelessWidget {
     required this.refreshSeconds,
     required this.isStale,
     required this.isInactive,
+    this.dense = false,
   });
 
   final String lastUpdatedLabel;
   final int refreshSeconds;
   final bool isStale;
   final bool isInactive;
+  final bool dense;
 
   @override
   Widget build(
     BuildContext context,
   ) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: EdgeInsets.only(top: dense ? 6 : 12),
       child: Row(
         children: [
           Icon(
