@@ -528,8 +528,10 @@ class _HomeDetailsScreenState
     BuildContext context,
   ) {
     final viewport = MediaQuery.sizeOf(context);
-    final dense = _section == 0 && viewport.width >= 880 &&
-        viewport.height <= 820 && MediaQuery.textScalerOf(context).scale(14) <= 16.8;
+    final narrowOverview = _section == 0 && viewport.width < 600;
+    final dense = _section == 0 &&
+        (narrowOverview || (viewport.width >= 880 && viewport.height <= 820)) &&
+        MediaQuery.textScalerOf(context).scale(14) <= 16.8;
     if (_loading && _data == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -857,9 +859,17 @@ class _HomeDetailsScreenState
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (priorityFirst) ...[status, const SizedBox(height: 12)],
           metrics,
-          SizedBox(height: dense ? 8 : 14),
-          if (priorityFirst) actions else split(status, actions),
-          SizedBox(height: dense ? 8 : 14),
+          if (narrowOverview) ...[
+            if (!priorityFirst) ...[
+              SizedBox(height: dense ? 8 : 14),
+              status,
+            ],
+            SizedBox(height: dense ? 8 : 14),
+          ] else ...[
+            SizedBox(height: dense ? 8 : 14),
+            if (priorityFirst) actions else split(status, actions),
+            SizedBox(height: dense ? 8 : 14),
+          ],
           split(recent, analysis(compact: true), equal: dense),
         ]);
       }),
@@ -1068,8 +1078,10 @@ class _HomeDetailsScreenState
       key: PageStorageKey('monitoring-${widget.home.id}-$_section'),
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
-        dense ? 20 : (viewport.width >= 1000 ? 32 : 16), dense ? 10 : 20,
-        dense ? 20 : (viewport.width >= 1000 ? 32 : 16), dense ? 12 : 28),
+        narrowOverview ? 16 : (dense ? 20 : (viewport.width >= 1000 ? 32 : 16)),
+        dense ? 10 : 20,
+        narrowOverview ? 16 : (dense ? 20 : (viewport.width >= 1000 ? 32 : 16)),
+        dense ? 12 : 28),
       children: [
         Text(_sections[_section], style: Theme.of(context).textTheme.headlineMedium),
         if (!dense) ...[

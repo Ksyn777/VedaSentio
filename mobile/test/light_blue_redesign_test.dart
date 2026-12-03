@@ -349,6 +349,60 @@ void main() {
     });
   }
 
+  testWidgets('compact mobile overview removes duplicate actions but keeps all sections', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..emptyMonitoring = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    for (final key in ['monitoring', 'alarms', 'devices', 'last-event']) {
+      expect(find.byKey(ValueKey('overview-$key')), findsOneWidget);
+    }
+    expect(find.text('Szybkie działania'), findsNothing);
+    expect(find.byKey(const ValueKey('overview-action-2')), findsNothing);
+    expect(find.text('Monitoring nieaktywny').hitTestable(), findsOneWidget);
+    expect(find.text('Brak aktywnych czujników'), findsOneWidget);
+    expect(find.text('Brak zapisanych zdarzeń'), findsOneWidget);
+    final analysis = find.text('Otwórz analizę ›');
+    await tester.ensureVisible(analysis);
+    await tester.pumpAndSettle();
+    expect(analysis.hitTestable(), findsOneWidget);
+    await tester.tap(analysis);
+    await tester.pumpAndSettle();
+    expect(find.text('Analiza'), findsWidgets);
+    expect(find.byKey(const ValueKey('overview-monitoring')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dodaj czujnik'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile overview keeps critical alarm above metrics', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth();
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    expect(find.text('ALARM').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('ALARM')).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('overview-monitoring'))).dy));
+    expect(find.text('Szybkie działania'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Potwierdź alarm'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('compact desktop overview fits empty monitoring at 960 x 700 dp', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(960, 700);
