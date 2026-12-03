@@ -15,3 +15,5 @@ Dalsza korekta kompaktowego okna po CI: usunięto powtarzające się opisy wska�
 
 ## Ujednolicenie pozostałych ekranów
 Po odbiorze kompaktowego Przeglądu na Windows: globalna lista domów z krótkim nagłówkiem, panelem alarmów (priorytet), zwartymi wierszami gospodarstw i jawnym przyciskiem monitoringu; zachowane role, edycja i odświeżanie. Dolne menu zgodne z monitoringiem. Logowanie z pojedynczym obramowanym formularzem; konto z grupami danych, dostępem i wylogowaniem, dwa panele przy szerokim oknie. Aktywność/historia: spójne odstępy i promienie kart. Brak zmian AuthService, backendu, danych i firmware. CI i odbiór wizualny wymagane.
+
+Korekta po CI: wylogowanie przeniesione do nagłówka konta. Test nawigacji wymaga teraz faktycznej klikalności bez przewijania i wywołania istniejącego callbacku; dodatkowo testy 320/390/960 dp. Bez zmian mechanizmu wylogowania.

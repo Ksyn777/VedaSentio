@@ -474,6 +474,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final width in [320.0, 390.0, 960.0]) {
+    testWidgets('account logout is visible without scrolling at $width dp', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var logouts = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: buildVedaTheme(),
+        home: Scaffold(body: AccountScreen(session: _session,
+          onLogout: () async { logouts++; })),
+      ));
+      await tester.pumpAndSettle();
+      final logout = find.text('Wyloguj się');
+      expect(logout.hitTestable(), findsOneWidget);
+      await tester.tap(logout);
+      await tester.pumpAndSettle();
+      expect(logouts, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('navigation and account logout remain available', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);
@@ -496,7 +518,7 @@ void main() {
     expect(find.text('Historia alarmów'), findsOneWidget);
     await tester.tap(find.byType(NavigationDestination).last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Wyloguj się'), 300);
+    expect(find.text('Wyloguj się').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Wyloguj się'));
     await tester.pumpAndSettle();
     expect(logouts, 1);

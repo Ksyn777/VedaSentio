@@ -64,7 +64,18 @@ class AccountScreen extends StatelessWidget {
       const Divider(height: 16),
       const _AccountCard(icon: Icons.info_outline, title: 'VedaSentio',
         subtitle: 'System wspomagający opiekę. Nie zastępuje profesjonalnego systemu alarmowego.'),
-      const SizedBox(height: 12),
+
+    ]));
+    return SafeArea(child: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            Text('Konto', style: Theme.of(context).textTheme.headlineMedium),
       OutlinedButton.icon(
         onPressed: () async { await onLogout(); },
         icon: const Icon(Icons.logout_rounded),
@@ -73,11 +84,8 @@ class AccountScreen extends StatelessWidget {
           minimumSize: const Size(0, 48),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9))),
       ),
-    ]));
-    return SafeArea(child: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      children: [
-        Text('Konto', style: Theme.of(context).textTheme.headlineMedium),
+          ],
+        ),
         const SizedBox(height: 4),
         const Text('Dane opiekuna i informacje o dostępie.',
           style: TextStyle(color: VedaColors.secondary)),
