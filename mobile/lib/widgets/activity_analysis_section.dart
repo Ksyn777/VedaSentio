@@ -138,12 +138,19 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
               const Text('Brak wyników analizy.')
             else ...[
               if (widget.compact)
-                Text(switch (data.latest.status) {
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(width: 38, height: 38,
+                    decoration: BoxDecoration(color: VedaColors.primarySoft,
+                      borderRadius: BorderRadius.circular(9)),
+                    child: const Icon(Icons.insights, color: VedaColors.primary)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(switch (data.latest.status) {
                   'anomaly' => 'Wykryto nietypową aktywność',
                   'normal' => 'Zdarzenia zgodne z profilem',
                   'learning' => 'Uczenie profilu',
                   _ => 'Brak wystarczających danych',
-                }, style: Theme.of(context).textTheme.titleMedium)
+                }, style: Theme.of(context).textTheme.titleMedium)),
+                ])
               else
                 _WindowSummary(window: data.latest),
               if (!widget.compact && data.history.isNotEmpty)

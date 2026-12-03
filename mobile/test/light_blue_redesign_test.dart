@@ -313,6 +313,39 @@ void main() {
     });
   }
 
+  for (final width in [960.0, 1440.0]) {
+    testWidgets('overview grid and quick actions at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 1000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = _Auth();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      final keys = ['monitoring', 'alarms', 'devices', 'last-event'];
+      final top = tester.getTopLeft(find.byKey(const ValueKey('overview-monitoring'))).dy;
+      for (final key in keys) {
+        final card = find.byKey(ValueKey('overview-$key'));
+        expect(card, findsOneWidget);
+        expect(tester.getTopLeft(card).dy, top);
+      }
+      expect(find.text('Wszystko OK'), findsNothing);
+      expect(find.text('ALARM'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('overview-action-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Dodaj czujnik'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('monitoring-nav-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('overview-last-event')));
+      await tester.pumpAndSettle();
+      expect(find.text('Zamknięto drzwi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('login keeps validation and successful callback', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);
