@@ -747,11 +747,13 @@ class _HomeDetailsScreenState
             icon: Icons.shield_outlined,
             label: 'Stan monitoringu', value: monitoringLabel,
             description: stale ? 'Ostatni znany stan' : 'Stan łączności i alarmów',
+            keepDescription: stale,
             color: monitoringColor, onTap: () => _selectSection(1)),
           _Metric(key: const ValueKey('overview-alarms'), dense: dense,
             icon: Icons.notifications_outlined,
             label: 'Aktywne alarmy', value: '${activeAlarms.length}',
             description: stale ? 'Ostatni znany odczyt' : 'Ostatni odczyt API',
+            keepDescription: stale,
             color: activeAlarms.isNotEmpty ? VedaColors.criticalText : VedaColors.primary,
             onTap: () => _selectSection(1)),
           _Metric(key: const ValueKey('overview-devices'), dense: dense,
@@ -766,6 +768,7 @@ class _HomeDetailsScreenState
             label: 'Ostatnia aktywność',
             value: lastEvent == null ? 'Brak zdarzeń'
                 : DateTimeFormatter.compact(lastEvent.receivedAt),
+            keepDescription: lastEvent != null,
             description: lastEvent == null ? 'Nie odebrano zdarzeń'
                 : deviceNames[lastEvent.deviceId] ?? lastEvent.deviceId,
             color: VedaColors.primary, onTap: openEvents),
@@ -838,15 +841,15 @@ class _HomeDetailsScreenState
             eventList(data.recentEvents.take(3), framed: false),
           ],
         ));
-        Widget split(Widget left, Widget right) {
+        Widget split(Widget left, Widget right, {bool equal = false}) {
           if (width < 660 || scale > 1.3) {
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [left, const SizedBox(height: 12), right]);
           }
           return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: left),
+            Expanded(flex: equal ? 1 : 3, child: left),
             const SizedBox(width: 12),
-            Expanded(flex: 2, child: right),
+            Expanded(flex: equal ? 1 : 2, child: right),
           ]);
         }
 
@@ -854,10 +857,10 @@ class _HomeDetailsScreenState
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (priorityFirst) ...[status, const SizedBox(height: 12)],
           metrics,
-          SizedBox(height: dense ? 10 : 14),
+          SizedBox(height: dense ? 8 : 14),
           if (priorityFirst) actions else split(status, actions),
-          SizedBox(height: dense ? 10 : 14),
-          split(recent, analysis(compact: true)),
+          SizedBox(height: dense ? 8 : 14),
+          split(recent, analysis(compact: true), equal: dense),
         ]);
       }),
     ];
@@ -1069,9 +1072,11 @@ class _HomeDetailsScreenState
         dense ? 20 : (viewport.width >= 1000 ? 32 : 16), dense ? 12 : 28),
       children: [
         Text(_sections[_section], style: Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(height: 4),
-        Text(subtitles[_section], style: const TextStyle(color: VedaColors.secondary)),
-        SizedBox(height: dense ? 10 : 18),
+        if (!dense) ...[
+          const SizedBox(height: 4),
+          Text(subtitles[_section], style: const TextStyle(color: VedaColors.secondary)),
+        ],
+        SizedBox(height: dense ? 8 : 18),
         if (_errorMessage != null) ...[
           _InlineError(message: _errorMessage!),
           const SizedBox(height: 12),
@@ -1100,12 +1105,13 @@ class _Panel extends StatelessWidget {
 class _Metric extends StatelessWidget {
   const _Metric({required this.label, required this.value,
     required this.description, required this.icon, required this.color,
-    required this.onTap, this.dense = false, super.key});
+    required this.onTap, this.dense = false, this.keepDescription = false, super.key});
   final String label, value, description;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
   final bool dense;
+  final bool keepDescription;
 
   @override
   Widget build(BuildContext context) => _Panel(
@@ -1127,8 +1133,15 @@ class _Metric extends StatelessWidget {
           SizedBox(height: dense ? 4 : 8),
           Text(value, style: TextStyle(fontSize: dense ? 20 : 22,
             fontWeight: FontWeight.w600, color: color, height: 1.2)),
-          SizedBox(height: dense ? 2 : 4),
-          Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          if (!dense || keepDescription) ...[
+            SizedBox(height: dense ? 2 : 4),
+            if (dense)
+              Tooltip(message: description, child: Text(description,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: VedaColors.secondary, fontSize: 12)))
+            else
+              Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          ],
         ]),
       ),
     ),
@@ -1175,8 +1188,10 @@ class _SafetyStatusCard extends StatelessWidget {
           'Nie można potwierdzić obecnego stanu domu.';
     } else if (!hasActiveDevices) {
       title = 'Monitoring nieaktywny';
-      message = 'Brak aktywnych czujników. '
-          'System nie może jeszcze potwierdzać bezpieczeństwa domu.';
+      message = dense
+          ? 'Brak aktywnych czujników. Stan domu niepotwierdzony.'
+          : 'Brak aktywnych czujników. '
+              'System nie może jeszcze potwierdzać bezpieczeństwa domu.';
     } else if (hasWarning) {
       title = 'Wymagana uwaga';
       message = offlineDeviceCount > 0 && status.level == SafetyLevel.safe
@@ -1219,7 +1234,7 @@ class _SafetyStatusCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
+          if (!dense) Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 12,
@@ -1250,7 +1265,7 @@ class _SafetyStatusCard extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: dense ? 8 : 15),
+          if (!dense) const SizedBox(height: 15),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1269,7 +1284,7 @@ class _SafetyStatusCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: VedaColors.text, fontWeight: FontWeight.w600,
+                      color: accent, fontWeight: FontWeight.w600,
                     )),
                     if (dense) ...[
                       const SizedBox(height: 4),
@@ -1362,7 +1377,7 @@ class _LiveMonitoringCard extends StatelessWidget {
                   isStale
                       ? 'Nie można potwierdzić obecnego stanu • ostatnio $lastUpdatedLabel'
                       : isInactive
-                          ? 'Odczyt API: $lastUpdatedLabel • brak aktywnego monitoringu'
+                          ? (dense ? 'Odczyt API: $lastUpdatedLabel' : 'Odczyt API: $lastUpdatedLabel • brak aktywnego monitoringu')
                           : 'Odświeżanie co $refreshSeconds s • ostatnio $lastUpdatedLabel',
                   style: const TextStyle(
                     fontSize: 12,

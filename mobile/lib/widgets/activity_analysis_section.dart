@@ -128,7 +128,8 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
                 style: Theme.of(context).textTheme.titleMedium),
             SizedBox(height: widget.dense ? 4 : 8),
             if (AppConfig.qaDisablePush)
-              const Text('Środowisko testowe QA — możliwe dane syntetyczne.'),
+              Text('Środowisko testowe QA — możliwe dane syntetyczne.',
+                style: widget.dense ? const TextStyle(fontSize: 12, color: VedaColors.secondary) : null),
             if (!widget.available)
               const Text('Analiza niedostępna — brak aktualnych danych domu.')
             else if (_loading)
@@ -141,11 +142,13 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
             else ...[
               if (widget.compact)
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Container(width: widget.dense ? 30 : 38, height: widget.dense ? 30 : 38,
-                    decoration: BoxDecoration(color: VedaColors.primarySoft,
-                      borderRadius: BorderRadius.circular(9)),
-                    child: const Icon(Icons.insights, color: VedaColors.primary)),
-                  const SizedBox(width: 10),
+                  if (!widget.dense) ...[
+                    Container(width: 38, height: 38,
+                      decoration: BoxDecoration(color: VedaColors.primarySoft,
+                        borderRadius: BorderRadius.circular(9)),
+                      child: const Icon(Icons.insights, color: VedaColors.primary)),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(child: Text(switch (data.latest.status) {
                   'anomaly' => 'Wykryto nietypową aktywność',
                   'normal' => 'Zdarzenia zgodne z profilem',
@@ -172,7 +175,11 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
                 const Text('Brak zapisanych okien obserwacji.'),
             ],
             if (widget.onOpen != null)
-              TextButton(onPressed: widget.onOpen, child: const Text('Otwórz analizę ›')),
+              TextButton(onPressed: widget.onOpen,
+                style: widget.dense ? TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: const Size(0, 40)) : null,
+                child: const Text('Otwórz analizę ›')),
             SizedBox(height: widget.dense ? 2 : 8),
             const Text(
               'Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia '
