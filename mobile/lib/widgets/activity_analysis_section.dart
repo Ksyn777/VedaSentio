@@ -115,6 +115,8 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
     return Card(
       margin: EdgeInsets.zero,
       color: warning ? VedaColors.warningSoft : VedaColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: VedaColors.border)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

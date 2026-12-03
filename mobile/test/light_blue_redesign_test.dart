@@ -271,6 +271,48 @@ void main() {
       });
     }
   }
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('Monitoring 2.0 navigation and notification route at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = _Auth();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      expect(find.text('Dodaj czujnik'), findsNothing);
+      Future<void> select(int index) async {
+        await tester.tap(find.byKey(ValueKey('monitoring-nav-$index')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await select(2);
+      expect(find.text('Dodaj czujnik'), findsOneWidget);
+      await select(3);
+      expect(find.text('Zamknięto drzwi'), findsOneWidget);
+      expect(find.text('Zakończony'), findsNothing);
+      await tester.tap(find.text('Zakończone alarmy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zakończony'), findsOneWidget);
+      expect(find.text('Zamknięto drzwi'), findsNothing);
+      await select(4);
+      expect(find.text('Brak wystarczających danych'), findsOneWidget);
+      await select(3);
+      expect(find.text('Zakończony'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          openedAlarmId: 1, onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      expect(find.text('Alarm z powiadomienia'), findsOneWidget);
+      expect(find.text('Alarm SOS'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('login keeps validation and successful callback', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);

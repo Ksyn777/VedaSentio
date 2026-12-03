@@ -584,6 +584,7 @@ class _HomeDetailsScreenState
         appBar: wide ? null : AppBar(
           backgroundColor: VedaColors.surface,
           centerTitle: false,
+          toolbarHeight: 68,
           title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('VedaSentio', style: TextStyle(color: VedaColors.primary,
               fontSize: 18, fontWeight: FontWeight.w700)),
@@ -597,7 +598,9 @@ class _HomeDetailsScreenState
           backgroundColor: VedaColors.surface,
           indicatorColor: VedaColors.primarySoft,
           height: 72,
-          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+          labelBehavior: constraints.maxWidth >= 375 && MediaQuery.textScalerOf(context).scale(12) <= 14
+              ? NavigationDestinationLabelBehavior.alwaysShow
+              : NavigationDestinationLabelBehavior.onlyShowSelected,
           selectedIndex: _section,
           onDestinationSelected: _selectSection,
           destinations: [
@@ -739,6 +742,8 @@ class _HomeDetailsScreenState
       onOpen: compact ? () => _selectSection(4) : null,
     );
 
+    final deviceNames = {for (final d in data.devices) d.id: d.name.isEmpty ? d.id : d.name};
+
     Widget eventList(Iterable<SensorEvent> events) {
       final values = events.toList();
       if (values.isEmpty) {
@@ -754,9 +759,7 @@ class _HomeDetailsScreenState
           _EventCard(
             icon: _eventIcon(values[i]),
             title: values[i].displayType,
-            deviceId: data.devices.where((d) => d.id == values[i].deviceId)
-                .map((d) => d.name.isEmpty ? d.id : d.name)
-                .firstOrNull ?? values[i].deviceId,
+            deviceId: deviceNames[values[i].deviceId] ?? values[i].deviceId,
             receivedAt: DateTimeFormatter.compact(values[i].receivedAt),
             value: values[i].displayValue,
           ),
@@ -802,7 +805,7 @@ class _HomeDetailsScreenState
                 ? VedaColors.warningText : VedaColors.text,
             onTap: () => _selectSection(2)),
         ];
-        return constraints.maxWidth >= 560
+        return constraints.maxWidth >= 330 && MediaQuery.textScalerOf(context).scale(14) <= 18
             ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: cards[0]), const SizedBox(width: 12),
                 Expanded(child: cards[1]),
@@ -810,15 +813,27 @@ class _HomeDetailsScreenState
             : Column(children: [cards[0], const SizedBox(height: 8), cards[1]]);
       }),
       const SizedBox(height: 14),
-      safety,
-      if (activeAlarms.isNotEmpty) ...[
-        const SizedBox(height: 10),
-        alarmCard(activeAlarms.first),
-        if (activeAlarms.length > 1) link('Wszystkie alarmy', 1),
-      ] else if (offlineDeviceCount > 0)
-        link('Sprawdź urządzenia', 2),
-      const SizedBox(height: 14),
-      analysis(compact: true),
+      LayoutBuilder(builder: (context, constraints) {
+        final monitoring = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          safety,
+          if (activeAlarms.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            alarmCard(activeAlarms.first),
+            if (activeAlarms.length > 1) link('Wszystkie alarmy', 1),
+          ] else if (offlineDeviceCount > 0)
+            link('Sprawdź urządzenia', 2),
+        ]);
+        if (constraints.maxWidth >= 660) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 2, child: monitoring),
+            const SizedBox(width: 14),
+            Expanded(child: analysis(compact: true)),
+          ]);
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          monitoring, const SizedBox(height: 14), analysis(compact: true),
+        ]);
+      }),
       const SizedBox(height: 18),
       Row(children: [
         const Expanded(child: _SectionTitle(title: 'Ostatnie zdarzenia')),
@@ -893,7 +908,18 @@ class _HomeDetailsScreenState
           icon: Icons.sensors_off_outlined, title: 'Brak urządzeń',
           subtitle: 'Brak czujników w wybranym widoku.',
         )
-      else
+      else ...[
+        if (MediaQuery.sizeOf(context).width >= 1000)
+          const _Panel(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              Expanded(flex: 4, child: Text('Czujnik', style: _tableHeading)),
+              Expanded(flex: 3, child: Text('Łączność', style: _tableHeading)),
+              Expanded(flex: 3, child: Text('Stan', style: _tableHeading)),
+              Expanded(flex: 3, child: Text('Ostatni kontakt', style: _tableHeading)),
+              SizedBox(width: 24),
+            ]),
+          ),
         ...filteredDevices.map(
             (device) {
               final latest = data.latestEventsByDevice[device.id];
@@ -981,6 +1007,7 @@ class _HomeDetailsScreenState
               );
             }
         ),
+      ],
       if (_deviceFilter != 3)
         const Text('Wycofane czujniki są domyślnie ukryte.',
           style: TextStyle(color: VedaColors.secondary)),
@@ -1398,6 +1425,8 @@ class _AlarmHistoryCard extends StatelessWidget {
   }
 }
 
+const _tableHeading = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: VedaColors.secondary);
+
 class _DeviceCard extends StatelessWidget {
   const _DeviceCard({
     required this.icon,
@@ -1410,162 +1439,88 @@ class _DeviceCard extends StatelessWidget {
   });
 
   final IconData icon;
-  final String name;
-  final String statusText;
-  final String lastSeenText;
-  final bool isActive;
-  final bool isOnline;
-  final String description;
+  final String name, statusText, lastSeenText, description;
+  final bool isActive, isOnline;
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
+  Widget build(BuildContext context) {
     final statusColor = !isActive
         ? VedaColors.secondary
-        : isOnline
-            ? VedaColors.resolvedText
-            : VedaColors.warning;
-
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: VedaColors.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: const BoxDecoration(
-              color: VedaColors.primarySoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: VedaColors.secondary,
-            ),
-          ),
-          const SizedBox(
-            width: 12,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: VedaColors.text,
-                  ),
-                ),
-                const SizedBox(
-                  height: 4,
-                ),
-                Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
-                Text(
-                  statusText,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(
-                  height: 3,
-                ),
-                Text(
-                  lastSeenText,
-                  style: const TextStyle(
-                    color: VedaColors.secondary,
-                    fontSize: 11,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            isOnline
-                ? Icons.wifi
-                : Icons.wifi_off,
-            color: statusColor,
-          ),
-        ],
-      ),
+        : isOnline ? VedaColors.resolvedText : VedaColors.warningText;
+    final online = statusText.startsWith('Online • ');
+    final connection = online ? 'Online' : statusText;
+    final state = online ? statusText.substring('Online • '.length) : '—';
+    final nameBlock = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+      Text(description, style: const TextStyle(fontSize: 12, color: VedaColors.secondary)),
+    ]);
+    final statusStyle = TextStyle(color: statusColor, fontWeight: FontWeight.w600, fontSize: 13);
+    final time = lastSeenText.replaceFirst('Ostatni kontakt: ', '');
+    return _Panel(
+      padding: const EdgeInsets.all(14),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (MediaQuery.sizeOf(context).width >= 1000) {
+          return Row(children: [
+            Expanded(flex: 4, child: Padding(padding: const EdgeInsets.only(right: 12), child: nameBlock)),
+            Expanded(flex: 3, child: Padding(padding: const EdgeInsets.only(right: 8),
+              child: Text(connection, style: statusStyle))),
+            Expanded(flex: 3, child: Padding(padding: const EdgeInsets.only(right: 8), child: Text(state))),
+            Expanded(flex: 3, child: Text(time, style: const TextStyle(fontSize: 12, color: VedaColors.secondary))),
+            const Icon(Icons.chevron_right, size: 24, color: VedaColors.secondary),
+          ]);
+        }
+        return Row(children: [
+          Icon(icon, size: 22, color: VedaColors.primary),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            nameBlock,
+            const SizedBox(height: 4),
+            Text(statusText, style: statusStyle),
+            Text(lastSeenText, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          ])),
+          const SizedBox(width: 8),
+          const Icon(Icons.chevron_right, color: VedaColors.secondary),
+        ]);
+      }),
     );
   }
 }
 
 class _EventCard extends StatelessWidget {
   const _EventCard({
-    required this.icon,
-    required this.title,
-    required this.deviceId,
-    required this.receivedAt,
-    required this.value,
+    required this.icon, required this.title, required this.deviceId,
+    required this.receivedAt, required this.value,
   });
 
   final IconData icon;
-  final String title;
-  final String deviceId;
-  final String receivedAt;
-  final String value;
+  final String title, deviceId, receivedAt, value;
 
   @override
-  Widget build(
-    BuildContext context,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
-              color: VedaColors.primarySoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: VedaColors.primary,
-            ),
-          ),
-          const SizedBox(
-            width: 12,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: VedaColors.text,
-                  ),
-                ),
-                const SizedBox(
-                  height: 4,
-                ),
-                Text(
-                  '$deviceId • $receivedAt'
-                  '${value.isEmpty ? '' : ' • $value'}',
-                  style: const TextStyle(
-                    color: VedaColors.secondary,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context) {
+    final event = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      if (value.isNotEmpty) Text(value, style: const TextStyle(fontSize: 12, color: VedaColors.secondary)),
+    ]);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: LayoutBuilder(builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return Row(children: [
+            Expanded(flex: 3, child: Text(receivedAt, style: const TextStyle(color: VedaColors.secondary, fontSize: 13))),
+            Expanded(flex: 5, child: event),
+            Expanded(flex: 4, child: Text(deviceId, style: const TextStyle(color: VedaColors.secondary))),
+          ]);
+        }
+        return Row(children: [
+          Icon(icon, color: VedaColors.primary, size: 22),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            event,
+            const SizedBox(height: 4),
+            Text('$deviceId • $receivedAt', style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+          ])),
+        ]);
+      }),
     );
   }
 }
