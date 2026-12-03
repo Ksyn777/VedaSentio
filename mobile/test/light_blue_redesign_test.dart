@@ -62,6 +62,7 @@ final _event = SensorEvent(
 
 /// Fixtures exist only in tests. Application continues to use the real API.
 class _Auth extends AuthService {
+  bool emptyMonitoring = false;
   int logins = 0;
   int eventReads = 0;
   int alarmReads = 0;
@@ -112,6 +113,8 @@ class _Auth extends AuthService {
   @override
   Future<HomeDetailsData> loadHomeDetails(String homeId,
           {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
+      emptyMonitoring ? HomeDetailsData(devices: const [], recentEvents: const [],
+        latestEventsByDevice: const {}, activeAlarms: const [], alarmHistory: const []) :
       HomeDetailsData(devices: const [
         Device(
             homeId: 'home_test',
@@ -271,6 +274,175 @@ void main() {
       });
     }
   }
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('Monitoring 2.0 navigation and notification route at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = _Auth();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      expect(find.text('Dodaj czujnik'), findsNothing);
+      Future<void> select(int index) async {
+        await tester.tap(find.byKey(ValueKey('monitoring-nav-$index')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await select(2);
+      expect(find.text('Dodaj czujnik'), findsOneWidget);
+      await select(3);
+      expect(find.text('Zamknięto drzwi'), findsOneWidget);
+      expect(find.text('Zakończony'), findsNothing);
+      await tester.tap(find.text('Zakończone alarmy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zakończony'), findsOneWidget);
+      expect(find.text('Zamknięto drzwi'), findsNothing);
+      await select(4);
+      expect(find.text('Brak wystarczających danych'), findsOneWidget);
+      await select(3);
+      expect(find.text('Zakończony'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          openedAlarmId: 1, onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      expect(find.text('Alarm z powiadomienia'), findsOneWidget);
+      expect(find.text('Alarm SOS'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final width in [960.0, 1440.0]) {
+    testWidgets('overview grid and quick actions at $width', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 1000);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = _Auth();
+      addTearDown(auth.dispose);
+      await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+        home: HomeDetailsScreen(home: _home, authService: auth,
+          onSessionExpired: () async {})));
+      await tester.pumpAndSettle();
+      final keys = ['monitoring', 'alarms', 'devices', 'last-event'];
+      final top = tester.getTopLeft(find.byKey(const ValueKey('overview-monitoring'))).dy;
+      for (final key in keys) {
+        final card = find.byKey(ValueKey('overview-$key'));
+        expect(card, findsOneWidget);
+        expect(tester.getTopLeft(card).dy, top);
+      }
+      expect(find.text('Wszystko OK'), findsNothing);
+      expect(find.text('ALARM'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('overview-action-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Dodaj czujnik'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('monitoring-nav-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('overview-last-event')));
+      await tester.pumpAndSettle();
+      expect(find.text('Zamknięto drzwi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('compact mobile overview removes duplicate actions but keeps all sections', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..emptyMonitoring = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    for (final key in ['monitoring', 'alarms', 'devices', 'last-event']) {
+      expect(find.byKey(ValueKey('overview-$key')), findsOneWidget);
+    }
+    expect(find.text('Szybkie działania'), findsNothing);
+    expect(find.byKey(const ValueKey('overview-action-2')), findsNothing);
+    expect(find.text('Monitoring nieaktywny').hitTestable(), findsOneWidget);
+    expect(find.text('Brak aktywnych czujników'), findsOneWidget);
+    expect(find.text('Brak zapisanych zdarzeń'), findsOneWidget);
+    final analysis = find.text('Otwórz analizę ›');
+    await tester.ensureVisible(analysis);
+    await tester.pumpAndSettle();
+    expect(analysis.hitTestable(), findsOneWidget);
+    await tester.tap(analysis);
+    await tester.pumpAndSettle();
+    expect(find.text('Analiza'), findsWidgets);
+    expect(find.byKey(const ValueKey('overview-monitoring')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dodaj czujnik'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile overview keeps critical alarm above metrics', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth();
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    expect(find.text('ALARM').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('ALARM')).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('overview-monitoring'))).dy));
+    expect(find.text('Szybkie działania'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Potwierdź alarm'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact desktop overview fits empty monitoring at 960 x 700 dp', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..emptyMonitoring = true;
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: _home, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    expect(find.text('Monitoring nieaktywny'), findsOneWidget);
+    expect(find.text('Brak zapisanych zdarzeń'), findsOneWidget);
+    final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+    expect(tester.getBottomRight(find.text('Otwórz analizę ›')).dy, lessThan(navTop));
+    expect(tester.getBottomRight(find.text('Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia lub bezpieczeństwa domownika.')).dy, lessThanOrEqualTo(navTop));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact global dashboard opens monitoring at 960 x 700 dp', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..alarms = [];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: DashboardScreen(session: _session, auth: auth,
+        onLogout: () async {}, onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    final open = find.byKey(const ValueKey('open-monitoring-home_test'));
+    expect(open.hitTestable(), findsOneWidget);
+    expect(tester.getBottomRight(open).dy,
+      lessThan(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeDetailsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('login keeps validation and successful callback', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);
@@ -356,6 +528,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final width in [320.0, 390.0, 960.0]) {
+    testWidgets('account logout is visible without scrolling at $width dp', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      var logouts = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: buildVedaTheme(),
+        home: Scaffold(body: AccountScreen(session: _session,
+          onLogout: () async { logouts++; })),
+      ));
+      await tester.pumpAndSettle();
+      final logout = find.text('Wyloguj się');
+      expect(logout.hitTestable(), findsOneWidget);
+      await tester.tap(logout);
+      await tester.pumpAndSettle();
+      expect(logouts, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('navigation and account logout remain available', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);
@@ -378,7 +572,7 @@ void main() {
     expect(find.text('Historia alarmów'), findsOneWidget);
     await tester.tap(find.byType(NavigationDestination).last);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Wyloguj się'), 300);
+    expect(find.text('Wyloguj się').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Wyloguj się'));
     await tester.pumpAndSettle();
     expect(logouts, 1);

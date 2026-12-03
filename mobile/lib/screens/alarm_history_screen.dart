@@ -282,7 +282,7 @@ class _AlarmHistoryScreenState extends State<AlarmHistoryScreen> {
         onRefresh: _loadHistory,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
             Row(
               children: [
@@ -422,7 +422,7 @@ class _HistoryMessageCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: VedaColors.border,
         ),

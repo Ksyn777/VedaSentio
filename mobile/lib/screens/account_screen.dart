@@ -15,151 +15,94 @@ class AccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
-        children: [
-          Text(
-            'Konto',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: VedaColors.text,
-                  fontWeight: FontWeight.w600,
-                ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Dane opiekuna i informacje o dostępie do VedaSentio.',
-            style: TextStyle(
-              color: VedaColors.secondary,
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: VedaColors.border,
-              ),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: const BoxDecoration(
-                    color: VedaColors.primarySoft,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.person_outline_rounded,
-                    color: VedaColors.primary,
-                    size: 36,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  session.user.displayName,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: VedaColors.text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                _AccountInfoRow(
-                  icon: Icons.mail_outline_rounded,
-                  label: 'E-mail',
-                  value: session.user.email,
-                ),
-                if (session.user.phone.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _AccountInfoRow(
-                    icon: Icons.phone_outlined,
-                    label: 'Telefon',
-                    value: session.user.phone,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            'Bezpieczeństwo i dostęp',
-            style: TextStyle(
-              color: VedaColors.text,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 12),
-          const _AccountCard(
-            icon: Icons.shield_outlined,
-            title: 'Sesja zabezpieczona',
-            subtitle:
-                'Token logowania jest przechowywany w bezpiecznym magazynie systemowym urządzenia.',
-          ),
-          const SizedBox(height: 10),
-          _AccountCard(
-            icon: Icons.home_work_outlined,
-            title: 'Przypisane gospodarstwa',
-            subtitle: session.homes.length == 1
-                ? 'Masz dostęp do 1 gospodarstwa.'
-                : 'Masz dostęp do ${session.homes.length} gospodarstw.',
-          ),
-          ...session.homes.map((home) => Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: _AccountCard(
-                  icon: Icons.home_outlined,
-                  title: home.name,
-                  subtitle: 'Rola: ${home.role}',
-                ),
-              )),
-          const SizedBox(height: 10),
-          const _AccountCard(
-            icon: Icons.info_outline,
-            title: 'VedaSentio',
-            subtitle:
-                'System wspomagający opiekę. Nie zastępuje profesjonalnego systemu alarmowego.',
-          ),
-          const SizedBox(height: 10),
-          const _AccountCard(
-            icon: Icons.notifications_active_outlined,
-            title: 'Powiadomienia alarmowe',
-            subtitle:
-                'Krytyczne alarmy i ostrzeżenia mogą być wysyłane na to urządzenie.',
-          ),
-          const SizedBox(height: 28),
-          SizedBox(
-            height: 56,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await onLogout();
-              },
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text(
-                'Wyloguj się',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: VedaColors.primary,
-                side: const BorderSide(
-                  color: VedaColors.border,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    Widget panel(Widget child) => Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: VedaColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: VedaColors.border)),
+      child: child,
     );
+    final profile = panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(
+          color: VedaColors.primarySoft, borderRadius: BorderRadius.circular(9)),
+          child: const Icon(Icons.person_outline_rounded, color: VedaColors.primary)),
+        const SizedBox(width: 12),
+        Expanded(child: Text(session.user.displayName,
+          style: Theme.of(context).textTheme.titleLarge)),
+      ]),
+      const Divider(height: 24),
+      _AccountInfoRow(icon: Icons.mail_outline_rounded, label: 'E-mail',
+        value: session.user.email),
+      if (session.user.phone.isNotEmpty)
+        _AccountInfoRow(icon: Icons.phone_outlined, label: 'Telefon',
+          value: session.user.phone),
+    ]));
+    final homes = panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Przypisane gospodarstwa', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 6),
+      Text('Liczba gospodarstw: ${session.homes.length}',
+        style: const TextStyle(color: VedaColors.secondary)),
+      for (final home in session.homes) ...[
+        const Divider(height: 16),
+        _AccountInfoRow(icon: Icons.home_outlined,
+          label: switch (home.role) {
+            'owner' => 'Właściciel', 'caregiver' => 'Opiekun',
+            'viewer' => 'Obserwator', _ => home.role,
+          },
+          value: home.name),
+      ],
+    ]));
+    final access = panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Bezpieczeństwo i dostęp', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      const _AccountCard(icon: Icons.shield_outlined, title: 'Sesja zabezpieczona',
+        subtitle: 'Token logowania jest przechowywany w bezpiecznym magazynie systemowym urządzenia.'),
+      const Divider(height: 16),
+      const _AccountCard(icon: Icons.notifications_active_outlined, title: 'Powiadomienia alarmowe',
+        subtitle: 'Krytyczne alarmy i ostrzeżenia mogą być wysyłane na to urządzenie.'),
+      const Divider(height: 16),
+      const _AccountCard(icon: Icons.info_outline, title: 'VedaSentio',
+        subtitle: 'System wspomagający opiekę. Nie zastępuje profesjonalnego systemu alarmowego.'),
+
+    ]));
+    return SafeArea(child: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            Text('Konto', style: Theme.of(context).textTheme.headlineMedium),
+      OutlinedButton.icon(
+        onPressed: () async { await onLogout(); },
+        icon: const Icon(Icons.logout_rounded),
+        label: const Text('Wyloguj się'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9))),
+      ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text('Dane opiekuna i informacje o dostępie.',
+          style: TextStyle(color: VedaColors.secondary)),
+        const SizedBox(height: 16),
+        LayoutBuilder(builder: (context, constraints) {
+          final left = Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [profile, const SizedBox(height: 12), homes]);
+          if (constraints.maxWidth >= 740 && MediaQuery.textScalerOf(context).scale(14) <= 17) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: left), const SizedBox(width: 12), Expanded(child: access),
+            ]);
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [left, const SizedBox(height: 12), access]);
+        }),
+      ],
+    ));
   }
 }
 
@@ -177,13 +120,10 @@ class _AccountInfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: 12,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         color: VedaColors.surface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(9),
       ),
       child: Row(
         children: [
@@ -237,14 +177,7 @@ class _AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: VedaColors.border,
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -17,6 +17,9 @@ class ActivityAnalysisSection extends StatefulWidget {
     required this.onSessionExpired,
     this.refreshRevision = 0,
     this.available = true,
+    this.compact = false,
+    this.dense = false,
+    this.onOpen,
     super.key,
   });
 
@@ -25,6 +28,9 @@ class ActivityAnalysisSection extends StatefulWidget {
   final Future<void> Function() onSessionExpired;
   final int refreshRevision;
   final bool available;
+  final bool compact;
+  final bool dense;
+  final VoidCallback? onOpen;
 
   @override
   State<ActivityAnalysisSection> createState() =>
@@ -111,16 +117,19 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
     return Card(
       margin: EdgeInsets.zero,
       color: warning ? VedaColors.warningSoft : VedaColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: VedaColors.border)),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(widget.dense ? 12 : 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Analiza aktywności',
                 style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
+            SizedBox(height: widget.dense ? 4 : 8),
             if (AppConfig.qaDisablePush)
-              const Text('Środowisko testowe QA — możliwe dane syntetyczne.'),
+              Text('Środowisko testowe QA — możliwe dane syntetyczne.',
+                style: widget.dense ? const TextStyle(fontSize: 12, color: VedaColors.secondary) : null),
             if (!widget.available)
               const Text('Analiza niedostępna — brak aktualnych danych domu.')
             else if (_loading)
@@ -131,8 +140,25 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
             ] else if (data == null)
               const Text('Brak wyników analizy.')
             else ...[
-              _WindowSummary(window: data.latest),
-              if (data.history.isNotEmpty)
+              if (widget.compact)
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (!widget.dense) ...[
+                    Container(width: 38, height: 38,
+                      decoration: BoxDecoration(color: VedaColors.primarySoft,
+                        borderRadius: BorderRadius.circular(9)),
+                      child: const Icon(Icons.insights, color: VedaColors.primary)),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(child: Text(switch (data.latest.status) {
+                  'anomaly' => 'Wykryto nietypową aktywność',
+                  'normal' => 'Zdarzenia zgodne z profilem',
+                  'learning' => 'Uczenie profilu',
+                  _ => 'Brak wystarczających danych',
+                }, style: Theme.of(context).textTheme.titleMedium)),
+                ])
+              else
+                _WindowSummary(window: data.latest),
+              if (!widget.compact && data.history.isNotEmpty)
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -145,10 +171,16 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
                       ),
                   ],
                 )
-              else
+              else if (!widget.compact)
                 const Text('Brak zapisanych okien obserwacji.'),
             ],
-            const SizedBox(height: 8),
+            if (widget.onOpen != null)
+              TextButton(onPressed: widget.onOpen,
+                style: widget.dense ? TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: const Size(0, 40)) : null,
+                child: const Text('Otwórz analizę ›')),
+            SizedBox(height: widget.dense ? 2 : 8),
             const Text(
               'Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia '
               'lub bezpieczeństwa domownika.',

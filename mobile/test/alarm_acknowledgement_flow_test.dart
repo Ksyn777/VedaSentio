@@ -144,6 +144,8 @@ Future<void> _mount(
 }
 
 Future<void> _showAlarm(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('monitoring-nav-1')));
+  await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
     find.text('Alarm SOS'),
     250,
@@ -217,7 +219,10 @@ void main() {
     ]);
 
     await _mount(tester, auth);
-    await _showAlarm(tester);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zakończone alarmy'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Alarm SOS'), findsOneWidget);
     expect(find.text('Potwierdź alarm'), findsNothing);

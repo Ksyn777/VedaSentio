@@ -243,6 +243,8 @@ void main() {
     );
 
     await pumpHome(tester, auth);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-1')));
+    await tester.pumpAndSettle();
     final button = find.text('Potwierdź alarm');
     // The alarm row is lazy-built below the fold by ListView.
     await tester.scrollUntilVisible(

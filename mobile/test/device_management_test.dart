@@ -39,6 +39,7 @@ class MemoryTokens extends TokenStorage {
 
 class FakeAuth extends AuthService {
   Device device = Device.fromJson(rawDevice());
+  List<Device> extraDevices = [];
   final keys = <String>[];
   int pairCalls = 0;
   bool failFirst = false;
@@ -63,7 +64,7 @@ class FakeAuth extends AuthService {
   @override
   Future<HomeDetailsData> loadHomeDetails(String homeId,
       {int eventLimit = 20, int alarmHistoryLimit = 20}) async =>
-      HomeDetailsData(devices: [device], recentEvents: const [],
+      HomeDetailsData(devices: [device, ...extraDevices], recentEvents: const [],
         latestEventsByDevice: const {}, activeAlarms: const [], alarmHistory: const []);
 
   @override
@@ -202,6 +203,35 @@ void main() {
     expect(find.byType(DevicePairingDialog), findsNothing);
   });
 
+  testWidgets('retired hidden by default; filter and section survive refresh', (tester) async {
+    final auth = FakeAuth()..extraDevices = [
+      Device.fromJson({...rawDevice(name: 'Stary czujnik', lifecycle: 'retired'), 'id': 'retired_ci'}),
+    ];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: HomeDetailsScreen(home: owner, authService: auth,
+        onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    expect(find.text('Dodaj czujnik'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stary czujnik'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('device-filter-3')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stary czujnik'), findsOneWidget);
+    expect(find.text('Drzwi QA'), findsNothing);
+    await tester.tap(find.byTooltip('Odśwież teraz'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stary czujnik'), findsOneWidget);
+    expect(find.text('Drzwi QA'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Stary czujnik'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final home in [owner, viewer]) {
     testWidgets('${home.role} sees pending state; actions only for owner',
         (tester) async {
@@ -211,11 +241,16 @@ void main() {
         home: HomeDetailsScreen(home: home, authService: auth,
             onSessionExpired: () async {})));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+      await tester.pumpAndSettle();
       final pending = find.text('Oczekuje na parowanie');
       await tester.scrollUntilVisible(pending, 200, scrollable: find.byType(Scrollable).first);
       await Scrollable.ensureVisible(tester.element(pending), alignment: 0.5);
       await tester.pumpAndSettle();
       expect(pending, findsOneWidget);
+      expect(find.text('Paruj'), findsNothing);
+      await tester.tap(pending);
+      await tester.pumpAndSettle();
       expect(find.text('Paruj'), home.role == 'owner' ? findsOneWidget : findsNothing);
       expect(find.text('Edytuj czujnik'), home.role == 'owner' ? findsOneWidget : findsNothing);
       expect(find.text('Wycofaj czujnik'), home.role == 'owner' ? findsOneWidget : findsNothing);
