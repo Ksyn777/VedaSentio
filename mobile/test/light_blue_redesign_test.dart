@@ -368,6 +368,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('compact global dashboard opens monitoring at 960 x 700 dp', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth()..alarms = [];
+    addTearDown(auth.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildVedaTheme(),
+      home: DashboardScreen(session: _session, auth: auth,
+        onLogout: () async {}, onSessionExpired: () async {})));
+    await tester.pumpAndSettle();
+    final open = find.byKey(const ValueKey('open-monitoring-home_test'));
+    expect(open.hitTestable(), findsOneWidget);
+    expect(tester.getBottomRight(open).dy,
+      lessThan(tester.getTopLeft(find.byType(NavigationBar)).dy));
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeDetailsScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('login keeps validation and successful callback', (tester) async {
     final auth = _Auth();
     addTearDown(auth.dispose);

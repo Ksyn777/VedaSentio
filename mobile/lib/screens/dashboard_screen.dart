@@ -298,7 +298,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                 : () => _openAlarm(entry.home, entry.alarm),
           ),
         ),
-      const SizedBox(height: 24),
     ];
   }
 
@@ -428,232 +427,128 @@ class _DashboardScreenState extends State<DashboardScreen>
     return role.isEmpty ? 'Użytkownik' : role;
   }
 
+  Widget _panel(Widget child, {EdgeInsetsGeometry padding = const EdgeInsets.all(14)}) {
+    return Material(
+      color: VedaColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: VedaColors.border)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
+    );
+  }
+
+  Widget _homeRow(BuildContext context, int index) {
+    final home = widget.session.homes[index];
+    final info = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(width: 40, height: 40,
+        decoration: BoxDecoration(color: VedaColors.primarySoft,
+          borderRadius: BorderRadius.circular(9)),
+        child: const Icon(Icons.home_outlined, color: VedaColors.primary, size: 23)),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(home.name, style: const TextStyle(fontSize: 16,
+          fontWeight: FontWeight.w600, color: VedaColors.text)),
+        const SizedBox(height: 3),
+        Text('Dom • ${_roleLabel(home.role)}',
+          style: const TextStyle(color: VedaColors.secondary, fontSize: 13)),
+        const SizedBox(height: 4),
+        _homeAlarmState(home),
+      ])),
+    ]);
+    final actions = Wrap(spacing: 8, runSpacing: 4, children: [
+      if (widget.onSessionChanged != null && home.role == 'owner')
+        TextButton(
+          onPressed: _homesLoading || _homeEditorOpen || _homesError != null ||
+            home.revision == null || home.revision! < 1 ? null : () => _editHome(home),
+          child: const Text('Edytuj nazwę'),
+        ),
+      OutlinedButton(
+        key: ValueKey('open-monitoring-${home.id}'),
+        onPressed: () => _openHome(context, index),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        child: const Text('Otwórz monitoring'),
+      ),
+    ]);
+    return InkWell(
+      onTap: () => _openHome(context, index),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: LayoutBuilder(builder: (context, constraints) {
+          if (constraints.maxWidth >= 660 && MediaQuery.textScalerOf(context).scale(14) <= 17) {
+            return Row(children: [
+              Expanded(child: info), const SizedBox(width: 12), actions,
+            ]);
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            info, const SizedBox(height: 10), actions,
+          ]);
+        }),
+      ),
+    );
+  }
+
   Widget _buildHomeTab(BuildContext context) {
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
+          key: const PageStorageKey('dashboard-homes'),
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            const Text(
-              'VedaSentio',
-              style: TextStyle(
-                color: VedaColors.text,
-                fontSize: 24,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              'Witaj, ${widget.session.user.displayName}',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: VedaColors.text,
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              widget.session.user.email,
-              style: const TextStyle(
-                color: VedaColors.secondary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Sprawdź aktualny stan bezpieczeństwa swoich bliskich.',
-              style: TextStyle(
-                color: VedaColors.secondary,
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 30),
-            ..._alarmSection(),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Twoje gospodarstwa',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: VedaColors.text,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                ),
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: const BoxDecoration(
-                    color: VedaColors.primarySoft,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.home_work_outlined,
-                    color: VedaColors.primary,
-                    size: 22,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (widget.onSessionChanged != null) ...[
+            Text('Witaj, ${widget.session.user.displayName}',
+              style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 4),
+            const Text('Wybierz gospodarstwo, aby otworzyć monitoring.',
+              style: TextStyle(color: VedaColors.secondary)),
+            const SizedBox(height: 16),
+            _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _alarmSection())),
+            const SizedBox(height: 16),
+            _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12, runSpacing: 8,
                 children: [
-                  FilledButton.icon(
-                    onPressed: _homesLoading || _homeEditorOpen || _homesError != null ? null : () => _editHome(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Dodaj gospodarstwo'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _homesLoading || _homeEditorOpen ? null : () => _refreshHomes(),
-                    child: const Text('Odśwież gospodarstwa'),
-                  ),
+                  Text('Twoje gospodarstwa', style: Theme.of(context).textTheme.titleLarge),
+                  if (widget.onSessionChanged != null)
+                    FilledButton(
+                      onPressed: _homesLoading || _homeEditorOpen || _homesError != null
+                          ? null : () => _editHome(),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                      ),
+                      child: const Text('Dodaj gospodarstwo'),
+                    ),
                 ],
               ),
-              if (_homesLoading) const LinearProgressIndicator(),
-              if (_homesError != null) Text(_homesError!, style: const TextStyle(color: VedaColors.warningText)),
-              const SizedBox(height: 12),
-            ],
-            if (widget.session.homes.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: VedaColors.border,
-                  ),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(
-                      Icons.home_outlined,
-                      color: VedaColors.secondary,
-                    ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Brak przypisanych gospodarstw',
-                        style: TextStyle(
-                          color: VedaColors.text,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+              if (widget.onSessionChanged != null) ...[
+                Align(alignment: Alignment.centerRight, child: TextButton(
+                  onPressed: _homesLoading || _homeEditorOpen ? null : () => _refreshHomes(),
+                  child: const Text('Odśwież gospodarstwa'),
+                )),
+                if (_homesLoading) const LinearProgressIndicator(),
+                if (_homesError != null) Text(_homesError!,
+                  style: const TextStyle(color: VedaColors.warningText)),
+              ],
+              const SizedBox(height: 8),
+              if (widget.session.homes.isEmpty)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Brak przypisanych gospodarstw'))
+              else
+                _panel(Column(children: [
+                  for (var index = 0; index < widget.session.homes.length; index++) ...[
+                    if (index > 0) const Divider(height: 1),
+                    _homeRow(context, index),
                   ],
-                ),
-              )
-            else
-              ...List.generate(
-                widget.session.homes.length,
-                (index) {
-                  final home = widget.session.homes[index];
-  
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(22),
-                        onTap: () => _openHome(context, index),
-                        child: Ink(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: VedaColors.border,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x0F000000),
-                                blurRadius: 18,
-                                offset: Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 56,
-                                height: 56,
-                                decoration: const BoxDecoration(
-                                  color: VedaColors.primarySoft,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.home_outlined,
-                                  color: VedaColors.primary,
-                                  size: 29,
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      home.name,
-                                      style: const TextStyle(
-                                        color: VedaColors.text,
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      'Dom • ${_roleLabel(home.role)}',
-                                      style: const TextStyle(
-                                        color: VedaColors.secondary,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    _homeAlarmState(home),
-                                    if (widget.onSessionChanged != null && home.role == 'owner')
-                                      TextButton(
-                                        onPressed: _homesLoading || _homeEditorOpen || _homesError != null || home.revision == null || home.revision! < 1
-                                            ? null : () => _editHome(home),
-                                        child: const Text('Edytuj nazwę'),
-                                      ),
-                                    const SizedBox(height: 10),
-                                    const Row(
-                                      children: [
-                                        Icon(
-                                          Icons.sensors_outlined,
-                                          size: 17,
-                                          color: VedaColors.primary,
-                                        ),
-                                        SizedBox(width: 6),
-                                        Flexible(
-                                            child: Text(
-                                          'Otwórz monitoring',
-                                          style: TextStyle(
-                                            color: VedaColors.primary,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        )),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                color: VedaColors.secondary,
-                                size: 28,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
+                ]), padding: EdgeInsets.zero),
+            ])),
           ],
         ),
       ),
@@ -663,7 +558,14 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: VedaColors.background,
+      backgroundColor: const Color(0xFFF5F7FA),
+      appBar: AppBar(
+        backgroundColor: VedaColors.surface,
+        centerTitle: false,
+        title: const Text('VedaSentio', style: TextStyle(color: VedaColors.primary,
+          fontWeight: FontWeight.w700)),
+        toolbarHeight: 56,
+      ),
       body: IndexedStack(
         index: _selectedIndex,
         children: [
@@ -688,11 +590,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         ],
       ),
-      bottomNavigationBar: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: NavigationBar(
+      bottomNavigationBar: NavigationBar(
             selectedIndex: _selectedIndex,
             onDestinationSelected: (index) {
               setState(() {
@@ -703,32 +601,34 @@ class _DashboardScreenState extends State<DashboardScreen>
             },
             height: 72,
             backgroundColor: Colors.white,
-            indicatorColor: VedaColors.primary,
+            indicatorColor: VedaColors.primarySoft,
             surfaceTintColor: Colors.transparent,
+            labelBehavior: MediaQuery.sizeOf(context).width >= 375 &&
+              MediaQuery.textScalerOf(context).scale(12) <= 14
+                ? NavigationDestinationLabelBehavior.alwaysShow
+                : NavigationDestinationLabelBehavior.onlyShowSelected,
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded, color: Colors.white),
+                selectedIcon: Icon(Icons.home_rounded, color: VedaColors.primary),
                 label: 'Dom',
               ),
               NavigationDestination(
                 icon: Icon(Icons.timeline_outlined),
-                selectedIcon: Icon(Icons.timeline_rounded, color: Colors.white),
+                selectedIcon: Icon(Icons.timeline_rounded, color: VedaColors.primary),
                 label: 'Aktywność',
               ),
               NavigationDestination(
                 icon: Icon(Icons.history_outlined),
-                selectedIcon: Icon(Icons.history_rounded, color: Colors.white),
+                selectedIcon: Icon(Icons.history_rounded, color: VedaColors.primary),
                 label: 'Historia',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded, color: Colors.white),
+                selectedIcon: Icon(Icons.person_rounded, color: VedaColors.primary),
                 label: 'Konto',
               ),
             ],
-          ),
-        ),
       ),
     );
   }
