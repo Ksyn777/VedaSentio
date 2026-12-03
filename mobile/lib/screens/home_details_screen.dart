@@ -459,7 +459,9 @@ class _HomeDetailsScreenState
         color: VedaColors.surface,
         border: Border(right: BorderSide(color: VedaColors.border)),
       ),
-      child: SafeArea(
+      child: Material(
+        color: VedaColors.surface,
+        child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -526,6 +528,7 @@ class _HomeDetailsScreenState
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -835,13 +838,18 @@ class _HomeDetailsScreenState
         ]);
       }),
       const SizedBox(height: 18),
-      Row(children: [
-        const Expanded(child: _SectionTitle(title: 'Ostatnie zdarzenia')),
-        TextButton(onPressed: () => setState(() {
-          _alarmHistory = false;
-          _section = 3;
-        }), child: const Text('Cała historia ›')),
-      ]),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 4,
+        children: [
+          const _SectionTitle(title: 'Ostatnie zdarzenia'),
+          TextButton(onPressed: () => setState(() {
+            _alarmHistory = false;
+            _section = 3;
+          }), child: const Text('Cała historia ›')),
+        ],
+      ),
       eventList(data.recentEvents.take(3)),
     ];
 
@@ -1394,13 +1402,27 @@ class _AlarmCard extends StatelessWidget {
                 : 'Potwierdzony przez opiekuna (ID ${alarm.acknowledgedBy})',
                 style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
           if (canAcknowledge)
-            FilledButton.icon(
+            FilledButton(
               onPressed: acknowledging ? null : onAcknowledge,
-              icon: acknowledging
-                  ? const SizedBox.square(dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.done_all),
-              label: Text(acknowledging ? 'Potwierdzanie...' : 'Potwierdź alarm'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (acknowledging)
+                      const SizedBox.square(dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    else
+                      const Icon(Icons.done_all, size: 20),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(
+                      acknowledging ? 'Potwierdzanie...' : 'Potwierdź alarm',
+                      textAlign: TextAlign.center,
+                    )),
+                  ],
+                ),
+              ),
             ),
         ],
       )
