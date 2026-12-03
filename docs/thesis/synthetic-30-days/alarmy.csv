@@ -1,0 +1,8 @@
+﻿Początek UTC;Czujnik / typ;Zdarzenie / alarm;Priorytet;Potwierdzenie UTC;Rozwiązanie UTC;Zdarzenie końcowe;Stan końcowy
+2026-11-06 09:14;Zalanie;flood_detected;Ostrzegawczy;2026-11-06 09:16;2026-11-06 09:24;flood_cleared;Zakończony
+2026-11-12 15:20;SOS;sos_pressed;Krytyczny;2026-11-12 15:21;2026-11-12 15:28;sos_resolved;Zakończony
+2026-11-19 18:06;Dym;smoke_detected;Krytyczny;2026-11-19 18:07;2026-11-19 18:15;smoke_cleared;Zakończony
+2026-11-21 11:10;CO;co_detected;Krytyczny;2026-11-21 11:11;2026-11-21 11:20;co_cleared;Zakończony
+2026-11-24 13:30;Gaz;gas_detected;Krytyczny;2026-11-24 13:31;2026-11-24 13:40;gas_cleared;Zakończony
+2026-11-26 10:02;Kontaktron offline;device_offline;Ostrzegawczy;2026-11-26 10:05;2026-11-26 13:00;heartbeat;Zakończony
+2026-11-30 20:10;SOS;sos_pressed;Krytyczny;;;;Aktywny
