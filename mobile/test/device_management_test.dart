@@ -211,11 +211,16 @@ void main() {
         home: HomeDetailsScreen(home: home, authService: auth,
             onSessionExpired: () async {})));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('monitoring-nav-2')));
+      await tester.pumpAndSettle();
       final pending = find.text('Oczekuje na parowanie');
       await tester.scrollUntilVisible(pending, 200, scrollable: find.byType(Scrollable).first);
       await Scrollable.ensureVisible(tester.element(pending), alignment: 0.5);
       await tester.pumpAndSettle();
       expect(pending, findsOneWidget);
+      expect(find.text('Paruj'), findsNothing);
+      await tester.tap(pending);
+      await tester.pumpAndSettle();
       expect(find.text('Paruj'), home.role == 'owner' ? findsOneWidget : findsNothing);
       expect(find.text('Edytuj czujnik'), home.role == 'owner' ? findsOneWidget : findsNothing);
       expect(find.text('Wycofaj czujnik'), home.role == 'owner' ? findsOneWidget : findsNothing);

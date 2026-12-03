@@ -17,6 +17,8 @@ class ActivityAnalysisSection extends StatefulWidget {
     required this.onSessionExpired,
     this.refreshRevision = 0,
     this.available = true,
+    this.compact = false,
+    this.onOpen,
     super.key,
   });
 
@@ -25,6 +27,8 @@ class ActivityAnalysisSection extends StatefulWidget {
   final Future<void> Function() onSessionExpired;
   final int refreshRevision;
   final bool available;
+  final bool compact;
+  final VoidCallback? onOpen;
 
   @override
   State<ActivityAnalysisSection> createState() =>
@@ -131,8 +135,16 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
             ] else if (data == null)
               const Text('Brak wyników analizy.')
             else ...[
-              _WindowSummary(window: data.latest),
-              if (data.history.isNotEmpty)
+              if (widget.compact)
+                Text(switch (data.latest.status) {
+                  'anomaly' => 'Wykryto nietypową aktywność',
+                  'normal' => 'Zdarzenia zgodne z profilem',
+                  'learning' => 'Uczenie profilu',
+                  _ => 'Brak wystarczających danych',
+                }, style: Theme.of(context).textTheme.titleMedium)
+              else
+                _WindowSummary(window: data.latest),
+              if (!widget.compact && data.history.isNotEmpty)
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -145,9 +157,11 @@ class _ActivityAnalysisSectionState extends State<ActivityAnalysisSection> {
                       ),
                   ],
                 )
-              else
+              else if (!widget.compact)
                 const Text('Brak zapisanych okien obserwacji.'),
             ],
+            if (widget.onOpen != null)
+              TextButton(onPressed: widget.onOpen, child: const Text('Otwórz analizę ›')),
             const SizedBox(height: 8),
             const Text(
               'Analiza dotyczy zdarzeń czujników, a nie stanu zdrowia '

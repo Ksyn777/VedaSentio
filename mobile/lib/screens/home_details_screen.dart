@@ -58,6 +58,11 @@ class _HomeDetailsScreenState
   DateTime? _lastUpdatedAt;
   int _activityRefreshRevision = 0;
   bool _deviceActionBusy = false;
+  int _section = 0;
+  int _deviceFilter = 0;
+  bool _alarmHistory = false;
+  String? _expandedDeviceId;
+  final _pageStorage = PageStorageBucket();
 
   bool get _canManageDevices => widget.home.role == 'owner' && _errorMessage == null && !_deviceActionBusy;
 
@@ -69,6 +74,7 @@ class _HomeDetailsScreenState
   void initState() {
     super.initState();
 
+    if (widget.openedAlarmId != null) _section = 1;
     _load(showLoading: true);
 
     _autoRefreshTimer =
@@ -158,6 +164,7 @@ class _HomeDetailsScreenState
           // Revoked access must not leave cached home details on screen.
           _data = null;
           _lastUpdatedAt = null;
+          _expandedDeviceId = null;
         }
         _errorMessage =
             error.isForbidden
@@ -425,41 +432,183 @@ class _HomeDetailsScreenState
     };
   }
 
-  @override
-  Widget build(
-    BuildContext context,
-  ) {
-    return Scaffold(
-      backgroundColor: VedaColors.background,
-      appBar: AppBar(
-        backgroundColor: VedaColors.background,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        title: const Text(
-          'VedaSentio',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Odśwież teraz',
-            onPressed: _refreshInProgress
-                ? null
-                : _manualRefresh,
-            icon: const Icon(
-              Icons.refresh,
-            ),
-          ),
-        ],
+  static const _sections = ['Przegląd', 'Alarmy', 'Urządzenia', 'Historia', 'Analiza'];
+  static const _mobileSections = ['Start', 'Alarmy', 'Czujniki', 'Historia', 'Analiza'];
+  static const _icons = [
+    Icons.dashboard_outlined, Icons.notifications_outlined,
+    Icons.sensors_outlined, Icons.history, Icons.insights_outlined,
+  ];
+
+  void _selectSection(int index) {
+    if (_section == index) return;
+    setState(() => _section = index);
+  }
+
+  Widget _navigationIcon(int index) {
+    final count = _data?.activeAlarms.length ?? 0;
+    final icon = Icon(_icons[index], size: 22);
+    return index == 1 && count > 0
+        ? Badge(label: Text('$count'), child: icon)
+        : icon;
+  }
+
+  Widget _sidebar() {
+    return Container(
+      width: 244,
+      decoration: const BoxDecoration(
+        color: VedaColors.surface,
+        border: Border(right: BorderSide(color: VedaColors.border)),
       ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _manualRefresh,
-          child: _buildBody(context),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 8, 8, 24),
+                child: Text('VedaSentio', style: TextStyle(
+                  color: VedaColors.primary, fontSize: 24, fontWeight: FontWeight.w700)),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text('GOSPODARSTWO', style: TextStyle(fontSize: 11,
+                    color: VedaColors.secondary, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(height: 8),
+              _Panel(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(widget.home.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    child: const Text('Zmień gospodarstwo'),
+                  ),
+                ],
+              )),
+              const SizedBox(height: 20),
+              Expanded(child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (var i = 0; i < _sections.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Material(
+                        color: i == _section ? VedaColors.primarySoft : VedaColors.surface,
+                        borderRadius: BorderRadius.circular(7),
+                        child: ListTile(
+                          key: ValueKey('monitoring-nav-$i'),
+                          dense: true,
+                          selected: _section == i,
+                          selectedColor: VedaColors.primary,
+                          leading: _navigationIcon(i),
+                          title: Text(_sections[i], style: TextStyle(
+                            fontWeight: i == _section ? FontWeight.w600 : FontWeight.w400)),
+                          onTap: () => _selectSection(i),
+                        ),
+                      ),
+                    ),
+                ],
+              )),
+              const Divider(),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.home_outlined),
+                title: const Text('Wszystkie domy'),
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('Konto i dostęp na ekranie głównym',
+                  style: TextStyle(fontSize: 12, color: VedaColors.secondary)),
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  Widget _refreshButton() => IconButton(
+    tooltip: 'Odśwież teraz',
+    onPressed: _refreshInProgress ? null : _manualRefresh,
+    icon: const Icon(Icons.refresh),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 1000;
+      final content = SafeArea(
+        child: Column(
+          children: [
+            if (wide)
+              Container(
+                height: 64,
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                decoration: const BoxDecoration(color: VedaColors.surface,
+                  border: Border(bottom: BorderSide(color: VedaColors.border))),
+                child: Row(children: [
+                  Expanded(child: Text('Gospodarstwa / ${widget.home.name}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: VedaColors.secondary))),
+                  _refreshButton(),
+                ]),
+              ),
+            if (_section != 0 && _data != null &&
+                (_errorMessage != null || _data!.activeAlarms.isNotEmpty))
+              Material(
+                color: _errorMessage != null ? VedaColors.warningSoft : VedaColors.criticalSoft,
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.warning_amber_outlined),
+                  title: Text(_errorMessage != null
+                      ? 'Dane nieaktualne — ostatni odczyt'
+                      : 'Aktywne alarmy: ${_data!.activeAlarms.length}'),
+                  trailing: _section == 1 ? null : const Icon(Icons.chevron_right),
+                  onTap: () => _selectSection(1),
+                ),
+              ),
+            Expanded(
+              child: PageStorage(
+                bucket: _pageStorage,
+                child: RefreshIndicator(onRefresh: _manualRefresh, child: _buildBody(context)),
+              ),
+            ),
+          ],
+        ),
+      );
+      return Scaffold(
+        backgroundColor: const Color(0xFFF5F7FA),
+        appBar: wide ? null : AppBar(
+          backgroundColor: VedaColors.surface,
+          centerTitle: false,
+          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('VedaSentio', style: TextStyle(color: VedaColors.primary,
+              fontSize: 18, fontWeight: FontWeight.w700)),
+            Text(widget.home.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: VedaColors.secondary)),
+          ]),
+          actions: [_refreshButton()],
+        ),
+        body: wide ? Row(children: [_sidebar(), Expanded(child: content)]) : content,
+        bottomNavigationBar: wide ? null : NavigationBar(
+          backgroundColor: VedaColors.surface,
+          indicatorColor: VedaColors.primarySoft,
+          height: 72,
+          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+          selectedIndex: _section,
+          onDestinationSelected: _selectSection,
+          destinations: [
+            for (var i = 0; i < _sections.length; i++)
+              NavigationDestination(
+                key: ValueKey('monitoring-nav-$i'),
+                icon: _navigationIcon(i), label: _mobileSections[i]),
+          ],
+        ),
+      );
+    });
   }
 
   Widget _buildBody(
@@ -558,164 +707,194 @@ class _HomeDetailsScreenState
       }
     }
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
-      children: [
-        Text(
-          widget.home.name,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: VedaColors.text,
-              ),
-        ),
-        const SizedBox(
-          height: 4,
-        ),
-        Text(
-          'Bezpieczeństwo i monitoring domu w jednym miejscu.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: VedaColors.secondary,
-              ),
-        ),
-        const SizedBox(
-          height: 18,
-        ),
-        _SafetyStatusCard(
-          status: safetyStatus,
-          activeAlarmCount: data.activeAlarms.length,
-          offlineDeviceCount: offlineDeviceCount,
-          hasActiveDevices: data.devices.any((d) => d.isActive && d.lifecycle != 'paired'),
-          isStale: _errorMessage != null,
-        ),
-        const SizedBox(
-          height: 14,
-        ),
-        _LiveMonitoringCard(
-          lastUpdatedLabel: _lastUpdatedLabel(),
-          refreshSeconds: _autoRefreshInterval.inSeconds,
-          isStale: _errorMessage != null,
-          isInactive: activeDeviceCount == 0,
-        ),
-        const SizedBox(
-          height: 14,
-        ),
-        _HomeSummaryCard(
-          homeName: widget.home.name,
-          role: widget.home.role,
-          onlineCount: onlineCount,
-          deviceCount: activeDeviceCount,
-          offlineDeviceCount: offlineDeviceCount,
-        ),
-        if (_errorMessage != null) ...[
-          const SizedBox(
-            height: 12,
-          ),
-          _InlineError(
-            message: _errorMessage!,
+    final filteredDevices = data.devices.where((device) {
+      if (_deviceFilter == 3) return device.lifecycle == 'retired';
+      if (device.lifecycle == 'retired') return false;
+      if (_deviceFilter == 1) return device.isActive && device.isOnline;
+      if (_deviceFilter == 2) return device.isActive && !device.isOnline;
+      return true;
+    }).toList();
+    final currentDevices = data.devices.where((d) => d.lifecycle != 'retired').length;
+    final activeAlarms = [...data.activeAlarms]..sort((a, b) {
+      if (a.isCritical != b.isCritical) return a.isCritical ? -1 : 1;
+      if (a.isAcknowledged != b.isAcknowledged) return a.isAcknowledged ? 1 : -1;
+      return b.id.compareTo(a.id);
+    });
+
+    Widget alarmCard(Alarm alarm) => _AlarmCard(
+      alarm: alarm,
+      canAcknowledge: _canManageAlarms && alarm.status == 'active',
+      acknowledging: _acknowledgingAlarmId == alarm.id,
+      onAcknowledge: () => _acknowledge(alarm),
+    );
+
+    Widget analysis({bool compact = false}) => ActivityAnalysisSection(
+      key: ValueKey('activity-${widget.home.id}'),
+      homeId: widget.home.id,
+      authService: widget.authService,
+      onSessionExpired: _activitySessionExpired,
+      refreshRevision: _activityRefreshRevision,
+      available: _errorMessage == null,
+      compact: compact,
+      onOpen: compact ? () => _selectSection(4) : null,
+    );
+
+    Widget eventList(Iterable<SensorEvent> events) {
+      final values = events.toList();
+      if (values.isEmpty) {
+        return const _SimpleInfoCard(
+          icon: Icons.history_toggle_off_outlined,
+          title: 'Brak zapisanych zdarzeń',
+          subtitle: 'Zdarzenia z urządzeń pojawią się w tym miejscu.',
+        );
+      }
+      return _Panel(padding: EdgeInsets.zero, child: Column(children: [
+        for (var i = 0; i < values.length; i++) ...[
+          if (i > 0) const Divider(height: 1),
+          _EventCard(
+            icon: _eventIcon(values[i]),
+            title: values[i].displayType,
+            deviceId: data.devices.where((d) => d.id == values[i].deviceId)
+                .map((d) => d.name.isEmpty ? d.id : d.name)
+                .firstOrNull ?? values[i].deviceId,
+            receivedAt: DateTimeFormatter.compact(values[i].receivedAt),
+            value: values[i].displayValue,
           ),
         ],
-        if (widget.openedAlarmId != null) ...[
-          const SizedBox(
-            height: 24,
-          ),
-          const _SectionTitle(
-            title: 'Alarm z powiadomienia',
-          ),
-          const SizedBox(
-            height: 10,
-          ),
-          if (openedAlarm == null)
-            _SimpleInfoCard(
-              icon: Icons.notifications_active_outlined,
-              title: 'Alarm ID ${widget.openedAlarmId}',
-              subtitle:
-                  'Alarm nie znajduje się już w pobranej historii. Odśwież dane, aby sprawdzić aktualny stan.',
-            )
-          else if (!openedAlarm.isResolved)
-            _AlarmCard(
-              alarm: openedAlarm,
-              canAcknowledge: _canManageAlarms &&
-                  openedAlarm.status == 'active',
-              acknowledging: _acknowledgingAlarmId == openedAlarm.id,
-              onAcknowledge: () => _acknowledge(
-                openedAlarm!,
-              ),
-            )
-          else
-            _AlarmHistoryCard(
-              alarm: openedAlarm,
-            ),
-        ],
-        const SizedBox(
-          height: 26,
-        ),
-        const _SectionTitle(
-          title: 'Aktywne alarmy',
-        ),
-        const SizedBox(
-          height: 10,
-        ),
-        if (data.activeAlarms.isEmpty)
+      ]));
+    }
+
+    Widget link(String title, int section) => Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () => _selectSection(section),
+        child: Text('$title  ›'),
+      ),
+    );
+
+    final safety = _SafetyStatusCard(
+      status: safetyStatus,
+      activeAlarmCount: data.activeAlarms.length,
+      offlineDeviceCount: offlineDeviceCount,
+      hasActiveDevices: data.devices.any((d) => d.isActive && d.lifecycle != 'paired'),
+      isStale: _errorMessage != null,
+    );
+
+    final live = _LiveMonitoringCard(
+      lastUpdatedLabel: _lastUpdatedLabel(),
+      refreshSeconds: _autoRefreshInterval.inSeconds,
+      isStale: _errorMessage != null,
+      isInactive: activeDeviceCount == 0,
+    );
+
+    final overview = <Widget>[
+      live,
+      const SizedBox(height: 12),
+      LayoutBuilder(builder: (context, constraints) {
+        final cards = [
+          _Metric(label: 'Aktywne alarmy', value: '${activeAlarms.length}',
+            description: _errorMessage != null ? 'Ostatni znany odczyt' : 'Ostatni odczyt API',
+            color: activeAlarms.isNotEmpty ? VedaColors.criticalText : VedaColors.text,
+            onTap: () => _selectSection(1)),
+          _Metric(label: 'Urządzenia online', value: '$onlineCount / $activeDeviceCount',
+            description: '$onlineCount z $activeDeviceCount urządzeń online',
+            color: _errorMessage != null || offlineDeviceCount > 0
+                ? VedaColors.warningText : VedaColors.text,
+            onTap: () => _selectSection(2)),
+        ];
+        return constraints.maxWidth >= 560
+            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: cards[0]), const SizedBox(width: 12),
+                Expanded(child: cards[1]),
+              ])
+            : Column(children: [cards[0], const SizedBox(height: 8), cards[1]]);
+      }),
+      const SizedBox(height: 14),
+      safety,
+      if (activeAlarms.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        alarmCard(activeAlarms.first),
+        if (activeAlarms.length > 1) link('Wszystkie alarmy', 1),
+      ] else if (offlineDeviceCount > 0)
+        link('Sprawdź urządzenia', 2),
+      const SizedBox(height: 14),
+      analysis(compact: true),
+      const SizedBox(height: 18),
+      Row(children: [
+        const Expanded(child: _SectionTitle(title: 'Ostatnie zdarzenia')),
+        TextButton(onPressed: () => setState(() {
+          _alarmHistory = false;
+          _section = 3;
+        }), child: const Text('Cała historia ›')),
+      ]),
+      eventList(data.recentEvents.take(3)),
+    ];
+
+    final alarms = <Widget>[
+      if (widget.openedAlarmId != null) ...[
+        const _SectionTitle(title: 'Alarm z powiadomienia'),
+        const SizedBox(height: 8),
+        if (openedAlarm == null)
           _SimpleInfoCard(
-            icon: Icons.verified_user_outlined,
-            title: 'Brak aktywnych alarmów',
-            subtitle: _errorMessage != null
-                ? 'Brak alarmów w ostatnich danych. Nie można potwierdzić obecnego stanu.'
-                : activeDeviceCount == 0
-                    ? 'Bez aktywnych czujników nie można potwierdzić stanu domu.'
-                    : 'W ostatnim odczycie API nie ma aktywnych alarmów.',
+            icon: Icons.notifications_active_outlined,
+            title: 'Alarm ID ${widget.openedAlarmId}',
+            subtitle: 'Alarm nie znajduje się w pobranej historii. Odśwież dane.',
           )
+        else if (openedAlarm.isResolved)
+          _AlarmHistoryCard(alarm: openedAlarm)
         else
-          ...data.activeAlarms.map(
-            (alarm) => Padding(
-              padding: const EdgeInsets.only(
-                bottom: 10,
-              ),
-              child: _AlarmCard(
-                alarm: alarm,
-                canAcknowledge: _canManageAlarms &&
-                    alarm.status == 'active',
-                acknowledging: _acknowledgingAlarmId == alarm.id,
-                onAcknowledge: () => _acknowledge(
-                  alarm,
-                ),
-              ),
-            ),
+          alarmCard(openedAlarm),
+        const SizedBox(height: 16),
+      ],
+      const _SectionTitle(title: 'Aktywne alarmy'),
+      const SizedBox(height: 10),
+      if (activeAlarms.isEmpty)
+        _SimpleInfoCard(
+          icon: Icons.verified_user_outlined,
+          title: 'Brak aktywnych alarmów',
+          subtitle: _errorMessage != null
+              ? 'Brak alarmów w ostatnich danych. Nie można potwierdzić obecnego stanu.'
+              : activeDeviceCount == 0
+                  ? 'Bez aktywnych czujników nie można potwierdzić stanu domu.'
+                  : 'W ostatnim odczycie API nie ma aktywnych alarmów.',
+        )
+      else
+        for (final alarm in activeAlarms.where((a) => a.id != openedAlarm?.id))
+          Padding(padding: const EdgeInsets.only(bottom: 10), child: alarmCard(alarm)),
+      const SizedBox(height: 8),
+      const Text('Potwierdzenie alarmu nie oznacza automatycznie usunięcia przyczyny.',
+        style: TextStyle(color: VedaColors.secondary)),
+    ];
+
+    final devices = <Widget>[
+      if (widget.home.role == 'owner')
+        Align(alignment: Alignment.centerRight, child: FilledButton.icon(
+          onPressed: _canManageDevices ? () => _showDeviceDialog() : null,
+          icon: const Icon(Icons.add), label: const Text('Dodaj czujnik'),
+        )),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        for (final entry in [
+          'Wszystkie ($currentDevices)', 'Online ($onlineCount)',
+          'Offline ($offlineDeviceCount)', 'Wycofane',
+        ].asMap().entries)
+          ChoiceChip(
+            key: ValueKey('device-filter-${entry.key}'),
+            label: Text(entry.value), selected: _deviceFilter == entry.key,
+            onSelected: (_) => setState(() {
+              _deviceFilter = entry.key;
+              _expandedDeviceId = null;
+            }),
           ),
-        const SizedBox(
-          height: 22,
-        ),
-        ActivityAnalysisSection(
-          key: ValueKey('activity-${widget.home.id}'),
-          homeId: widget.home.id,
-          authService: widget.authService,
-          onSessionExpired: _activitySessionExpired,
-          refreshRevision: _activityRefreshRevision,
-          available: _errorMessage == null,
-        ),
-        const SizedBox(height: 22),
-        const _SectionTitle(
-          title: 'Urządzenia',
-        ),
-        const SizedBox(
-          height: 10,
-        ),
-        if (widget.home.role == 'owner') ...[
-          FilledButton.icon(
-            onPressed: _canManageDevices ? () => _showDeviceDialog() : null,
-            icon: const Icon(Icons.add), label: const Text('Dodaj czujnik'),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (data.devices.isEmpty)
-          const _SimpleInfoCard(
-            icon: Icons.sensors_off_outlined,
-            title: 'Brak urządzeń',
-            subtitle: 'Do tego domu nie przypisano jeszcze urządzeń.',
-          )
-        else
-          ...data.devices.map(
+      ]),
+      const SizedBox(height: 12),
+      if (filteredDevices.isEmpty)
+        const _SimpleInfoCard(
+          icon: Icons.sensors_off_outlined, title: 'Brak urządzeń',
+          subtitle: 'Brak czujników w wybranym widoku.',
+        )
+      else
+        ...filteredDevices.map(
             (device) {
               final latest = data.latestEventsByDevice[device.id];
 
@@ -755,18 +934,28 @@ class _HomeDetailsScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _DeviceCard(
+                    InkWell(
+                      key: ValueKey('device-details-${device.id}'),
+                      onTap: () => setState(() => _expandedDeviceId =
+                          _expandedDeviceId == device.id ? null : device.id),
+                      child: _DeviceCard(
                       icon: _deviceIcon(device),
                       name: device.name.isEmpty ? device.displayType : device.name,
-                      deviceId: device.id,
                       statusText: statusText,
                       lastSeenText: lastSeenText,
                       isActive: device.isActive,
                       isOnline: device.isOnline,
                       description: device.room.isEmpty ? device.displayType
                           : '${device.displayType} • ${device.room}',
+                      ),
                     ),
-                    if (widget.home.role == 'owner' &&
+                    if (_expandedDeviceId == device.id)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                        child: SelectableText('ID: ${device.id}',
+                          style: const TextStyle(fontSize: 12, color: VedaColors.secondary)),
+                      ),
+                    if (_expandedDeviceId == device.id && widget.home.role == 'owner' &&
                         device.homeId == widget.home.id &&
                         device.revision != null && device.revision! > 0 &&
                         device.lifecycle != 'retired')
@@ -790,67 +979,96 @@ class _HomeDetailsScreenState
                   ],
                 ),
               );
-            },
-          ),
-        const SizedBox(
-          height: 22,
+            }
         ),
-        const _SectionTitle(
-          title: 'Historia alarmów',
-        ),
-        const SizedBox(
-          height: 10,
-        ),
+      if (_deviceFilter != 3)
+        const Text('Wycofane czujniki są domyślnie ukryte.',
+          style: TextStyle(color: VedaColors.secondary)),
+    ];
+
+    final history = <Widget>[
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        ChoiceChip(label: const Text('Zdarzenia czujników'), selected: !_alarmHistory,
+          onSelected: (_) => setState(() => _alarmHistory = false)),
+        ChoiceChip(label: const Text('Zakończone alarmy'), selected: _alarmHistory,
+          onSelected: (_) => setState(() => _alarmHistory = true)),
+      ]),
+      const SizedBox(height: 12),
+      if (_alarmHistory) ...[
         if (resolvedAlarms.isEmpty)
           const _SimpleInfoCard(
-            icon: Icons.history,
-            title: 'Brak zakończonych alarmów',
+            icon: Icons.history, title: 'Brak zakończonych alarmów',
             subtitle: 'Historia pojawi się po zakończeniu pierwszego alarmu.',
           )
         else
-          ...resolvedAlarms.map(
-            (alarm) => Padding(
-              padding: const EdgeInsets.only(
-                bottom: 10,
-              ),
-              child: _AlarmHistoryCard(
-                alarm: alarm,
-              ),
-            ),
-          ),
-        const SizedBox(
-          height: 22,
-        ),
-        const _SectionTitle(
-          title: 'Ostatnia aktywność',
-        ),
-        const SizedBox(
-          height: 10,
-        ),
-        if (data.recentEvents.isEmpty)
-          const _SimpleInfoCard(
-            icon: Icons.history_toggle_off_outlined,
-            title: 'Brak zapisanych zdarzeń',
-            subtitle: 'Zdarzenia z urządzeń pojawią się w tym miejscu.',
-          )
-        else
-          ...data.recentEvents.map(
-            (event) => Padding(
-              padding: const EdgeInsets.only(
-                bottom: 10,
-              ),
-              child: _EventCard(
-                icon: _eventIcon(event),
-                title: event.displayType,
-                deviceId: event.deviceId,
-                receivedAt: DateTimeFormatter.compact(event.receivedAt),
-                value: event.displayValue,
-              ),
-            ),
-          ),
+          for (final alarm in resolvedAlarms)
+            Padding(padding: const EdgeInsets.only(bottom: 10),
+              child: _AlarmHistoryCard(alarm: alarm)),
+      ] else
+        eventList(data.recentEvents),
+    ];
+
+    final sections = [overview, alarms, devices, history, <Widget>[analysis()]];
+    final subtitles = [
+      'Najważniejsze informacje o domu, bez przeszukiwania całej historii.',
+      'Aktywne alarmy i potwierdzanie reakcji opiekuna.',
+      'Łączność, aktualny stan, dodawanie i parowanie czujników.',
+      'Zdarzenia czujników i zakończone alarmy.',
+      'Indywidualny profil aktywności oparty na obserwowanych zdarzeniach.',
+    ];
+
+    return ListView(
+      key: PageStorageKey('monitoring-${widget.home.id}-$_section'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        MediaQuery.sizeOf(context).width >= 1000 ? 32 : 16, 20,
+        MediaQuery.sizeOf(context).width >= 1000 ? 32 : 16, 28),
+      children: [
+        Text(_sections[_section], style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 4),
+        Text(subtitles[_section], style: const TextStyle(color: VedaColors.secondary)),
+        const SizedBox(height: 18),
+        if (_errorMessage != null) ...[
+          _InlineError(message: _errorMessage!),
+          const SizedBox(height: 12),
+        ],
+        ...sections[_section],
       ],
     );
   }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child, this.padding = const EdgeInsets.all(16)});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: BoxDecoration(color: VedaColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: VedaColors.border)),
+    child: child,
+  );
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.label, required this.value,
+    required this.description, required this.color, required this.onTap});
+  final String label, value, description;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => _Panel(child: InkWell(
+    onTap: onTap,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(label, style: const TextStyle(color: VedaColors.secondary, fontSize: 13)),
+      Text(value, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: color)),
+      Text(description, style: const TextStyle(color: VedaColors.secondary, fontSize: 12)),
+    ]),
+  ));
 }
 
 class _SafetyStatusCard extends StatelessWidget {
@@ -1034,7 +1252,7 @@ class _LiveMonitoringCard extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: VedaColors.border,
         ),
@@ -1083,120 +1301,6 @@ class _LiveMonitoringCard extends StatelessWidget {
                     fontSize: 12,
                     color: VedaColors.secondary,
                   ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HomeSummaryCard extends StatelessWidget {
-  const _HomeSummaryCard({
-    required this.homeName,
-    required this.role,
-    required this.onlineCount,
-    required this.deviceCount,
-    required this.offlineDeviceCount,
-  });
-
-  final String homeName;
-  final String role;
-  final int onlineCount;
-  final int deviceCount;
-  final int offlineDeviceCount;
-
-  @override
-  Widget build(
-    BuildContext context,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 20,
-            offset: Offset(
-              0,
-              8,
-            ),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: const BoxDecoration(
-              color: VedaColors.primarySoft,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.home_outlined,
-              size: 30,
-              color: VedaColors.primary,
-            ),
-          ),
-          const SizedBox(
-            width: 14,
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  homeName,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: VedaColors.text,
-                      ),
-                ),
-                const SizedBox(
-                  height: 4,
-                ),
-                Text(
-                  'Rola: $role',
-                  style: const TextStyle(
-                    color: VedaColors.secondary,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(
-                  height: 8,
-                ),
-                Row(
-                  children: [
-                    Icon(
-                      offlineDeviceCount == 0
-                          ? Icons.wifi
-                          : Icons.wifi_off,
-                      size: 17,
-                      color: offlineDeviceCount == 0
-                          ? VedaColors.resolvedText
-                          : VedaColors.warning,
-                    ),
-                    const SizedBox(
-                      width: 6,
-                    ),
-                    Flexible(
-                      child: Text(
-                        '$onlineCount z $deviceCount urządzeń online',
-                        style: TextStyle(
-                          color: offlineDeviceCount == 0
-                              ? VedaColors.resolvedText
-                              : VedaColors.warningText,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -1298,7 +1402,6 @@ class _DeviceCard extends StatelessWidget {
   const _DeviceCard({
     required this.icon,
     required this.name,
-    required this.deviceId,
     required this.statusText,
     required this.lastSeenText,
     required this.isActive,
@@ -1308,7 +1411,6 @@ class _DeviceCard extends StatelessWidget {
 
   final IconData icon;
   final String name;
-  final String deviceId;
   final String statusText;
   final String lastSeenText;
   final bool isActive;
@@ -1329,7 +1431,7 @@ class _DeviceCard extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: VedaColors.border,
         ),
@@ -1378,7 +1480,7 @@ class _DeviceCard extends StatelessWidget {
                   height: 3,
                 ),
                 Text(
-                  '$deviceId • $lastSeenText',
+                  lastSeenText,
                   style: const TextStyle(
                     color: VedaColors.secondary,
                     fontSize: 11,
@@ -1420,13 +1522,6 @@ class _EventCard extends StatelessWidget {
   ) {
     return Container(
       padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: VedaColors.border,
-        ),
-      ),
       child: Row(
         children: [
           Container(
@@ -1494,7 +1589,7 @@ class _SimpleInfoCard extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: VedaColors.border,
         ),
